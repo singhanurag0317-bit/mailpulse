@@ -1,5 +1,7 @@
 'use client';
 
+import { HiringHint } from '../../components/HiringHint';
+import { hiringHint } from '@mailpulse/shared';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { PriorityBreakdown } from '@mailpulse/shared';
@@ -12,7 +14,7 @@ type SampleMessage = {
   priority: PriorityBreakdown;
 };
 
-const tabs = ['All', 'Hiring', 'Work', 'General'] as const;
+const tabs = ['All', 'Next steps', 'Hiring', 'Work', 'General'] as const;
 type Tab = (typeof tabs)[number];
 
 const group = {
@@ -24,17 +26,17 @@ const tier = { P1: 'High', P2: 'Medium', NORMAL: 'Normal' } as const;
 
 export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
   const [filter, setFilter] = useState<Tab>('All');
-  const shown = messages.filter((message) => filter === 'All' || group[message.priority.category] === filter);
+  const shown = messages.filter((message) => filter === 'Next steps' ? !!hiringHint(message.subject, message.snippet) : filter === 'All' || group[message.priority.category] === filter);
 
   return (
     <main className="h-dvh overflow-y-auto bg-slate-950 text-slate-100">
       <div className="mx-auto max-w-3xl px-4 py-7 sm:px-8 sm:py-12">
         <Link href="/" className="text-sm font-semibold text-sky-300 underline underline-offset-4">Back to MailPulse</Link>
         <p className="mt-9 text-xs font-semibold uppercase tracking-widest text-sky-300">MailPulse · Sample inbox</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-5xl">See what rises to the top</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-5xl">See what needs attention</h1>
         <p className="mt-4 max-w-xl text-slate-300">
-          These emails are fictional. MailPulse ranks them using the same default rules as the live inbox.
-          Nothing is sent or synced, and no Gmail account is needed.
+          Six fictional emails, ranked with the same rules as the live inbox.
+          Choose Next steps to see hiring signals and delivery failures. No account required.
         </p>
         <div className="mt-7 flex flex-wrap gap-2" role="group" aria-label="Filter sample messages">
           {tabs.map((tab) => (
@@ -62,6 +64,7 @@ export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
               <h2 className="mt-2 text-lg font-semibold">{subject}</h2>
               <p className="mt-1 text-sm text-slate-400">{fromName}</p>
               <p className="mt-2 text-sm text-slate-200">{snippet}</p>
+              <HiringHint subject={subject} snippet={snippet} />
               <p className="mt-3 text-sm text-slate-400">
                 Why this rank: {priority.reasons.length ? priority.reasons.join(', ') : 'No priority rules matched.'}
               </p>

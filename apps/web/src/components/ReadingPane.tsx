@@ -1,5 +1,6 @@
 'use client';
 
+import { HiringHint } from './HiringHint';
 import { useState } from 'react';
 import {
   Archive,
@@ -226,6 +227,7 @@ export function ReadingPane({
             <h1 className="mt-2.5 text-xl font-semibold leading-snug sm:text-2xl">
               {thread.subject}
             </h1>
+            <HiringHint subject={thread.subject} snippet={thread.snippet} />
           </div>
 
           {thread.extractedEvents.length > 0 && (
