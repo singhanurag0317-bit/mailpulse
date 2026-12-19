@@ -6,23 +6,26 @@ A **\$0/month** multi-account Gmail & Google Workspace portal for **laptop (web)
 
 ```text
 mailpulse/
-├── packages/shared/     # Shared types, Priority Scoring Engine, Date/Meeting Extractor, Demo data & tests
+├── packages/shared/     # Shared types, Priority Scoring Engine, Date/Meeting Extractor and tests
 ├── apps/web/            # Next.js 15 + Tailwind CSS command center + Gmail/Supabase/FCM API routes
 ├── apps/mobile/         # Standalone Expo (React Native) Android app with FCM push + free APK profile
 ├── supabase/schema.sql  # Free-tier Postgres schema (metadata-only, RLS enabled, encrypted tokens)
 └── SETUP_FREE_CLOUD.md  # Complete $0/month setup guide (OAuth, Supabase, Vercel, cron-job.org, FCM, APK)
 ```
 
-## Quick Start (Instant Demo Mode — No Keys Needed!)
+## Try the sample inbox (no account needed)
 
-```powershell
-cd c:\Users\hp\OneDrive\Documents\mailpulse
-npm install
-npm run test:shared
+From the repository root, using Node.js 20 or newer:
+
+```sh
+npm ci
+npm run build:shared
 npm run dev
 ```
 
-Open **http://localhost:3000** — MailPulse launches immediately in **Interactive Demo Mode** with 3 simulated Gmail accounts, priority scores, rule breakdown signals, live rule simulator, extracted meeting links, Google Calendar buttons, snooze, reminders, compose modal, dark/light toggle, and `Ctrl+K` command palette.
+Open [the sample inbox](http://localhost:3000/demo), or choose **Try the sample inbox** from the Gmail setup screen. Filter three fictional emails and see how the shared scoring engine ranks them for hiring, work, and general mail. The sample is read-only and does not use Gmail, OAuth, Supabase, or API keys.
+
+To connect your own inbox, use the setup screen at [localhost:3000](http://localhost:3000) and follow the [deployment guide](./SETUP_FREE_CLOUD.md). The shortcuts below apply to the live inbox. Run `npm run test:shared` to check the scoring engine.
 
 ## Keyboard Shortcuts (Web)
 
