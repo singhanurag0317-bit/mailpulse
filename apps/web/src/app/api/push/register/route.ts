@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
+import { isLiveMode } from '@/lib/env';
+import { getSupabaseAdmin } from '@/lib/supabase';
+
+const RegisterSchema = z.object({
+  token: z.string().min(10),
+  platform: z.enum(['android', 'web']).default('android'),
+  label: z.string().optional(),
+});
+
+export async function POST(req: NextRequest) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+  const parsed = RegisterSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Invalid device token payload' }, { status: 400 });
+  }
+
+  if (!isLiveMode()) {
+    return NextResponse.json({ ok: true, mode: 'demo' });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('push_devices').upsert(
+    {
+      token: parsed.data.token,
+      platform: parsed.data.platform,
+      label: parsed.data.label || null,
+      last_seen_at: new Date().toISOString(),
+    },
+    { onConflict: 'token' }
+  );
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

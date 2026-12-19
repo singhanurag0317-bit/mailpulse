@@ -1,0 +1,120 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
+import { isLiveMode } from '@/lib/env';
+import { getSupabaseAdmin } from '@/lib/supabase';
+
+const CreateReminderSchema = z.object({
+  threadId: z.string().nullable().optional(),
+  accountEmail: z.string().optional(),
+  title: z.string().min(1),
+  dueAt: z.string().min(4),
+  meetingUrl: z.string().optional(),
+  calendarUrl: z.string().optional(),
+});
+
+export async function GET(req: NextRequest) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+
+  if (!isLiveMode()) {
+    return NextResponse.json({ mode: 'setup', reminders: [] });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('reminders')
+    .select('*')
+    .order('due_at', { ascending: true });
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({
+    mode: 'live',
+    reminders: (data || []).map((r) => ({
+      id: r.id,
+      threadId: r.thread_id,
+      accountEmail: r.account_email,
+      title: r.title,
+      dueAt: r.due_at,
+      meetingUrl: r.meeting_url,
+      calendarUrl: r.calendar_url,
+      completed: r.completed,
+      createdAt: r.created_at,
+    })),
+  });
+}
+
+export async function POST(req: NextRequest) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+  if (!isLiveMode()) {
+    return NextResponse.json(
+      { error: 'Connect Supabase first to save reminders.' },
+      { status: 400 }
+    );
+  }
+
+  const parsed = CreateReminderSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Invalid reminder payload' }, { status: 400 });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('reminders')
+    .insert({
+      thread_id: parsed.data.threadId ?? null,
+      account_email: parsed.data.accountEmail ?? null,
+      title: parsed.data.title,
+      due_at: parsed.data.dueAt,
+      meeting_url: parsed.data.meetingUrl ?? null,
+      calendar_url: parsed.data.calendarUrl ?? null,
+    })
+    .select('*')
+    .single();
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({
+    mode: 'live',
+    reminder: {
+      id: data.id,
+      threadId: data.thread_id,
+      accountEmail: data.account_email,
+      title: data.title,
+      dueAt: data.due_at,
+      meetingUrl: data.meeting_url,
+      calendarUrl: data.calendar_url,
+      completed: data.completed,
+      createdAt: data.created_at,
+    },
+  });
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+  if (!isLiveMode()) return NextResponse.json({ error: 'Not connected.' }, { status: 400 });
+
+  const body = (await req.json().catch(() => ({}))) as { id?: string; completed?: boolean };
+  if (!body.id) return NextResponse.json({ error: 'Missing reminder id' }, { status: 400 });
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase
+    .from('reminders')
+    .update({ completed: Boolean(body.completed) })
+    .eq('id', body.id);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+  if (!isLiveMode()) return NextResponse.json({ error: 'Not connected.' }, { status: 400 });
+
+  const id = req.nextUrl.searchParams.get('id');
+  if (!id) return NextResponse.json({ error: 'Missing reminder id' }, { status: 400 });
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('reminders').delete().eq('id', id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

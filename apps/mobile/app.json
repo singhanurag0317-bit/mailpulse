@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "MailPulse",
+    "slug": "mailpulse",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#fafafa",
+    "splash": {
+      "backgroundColor": "#fafafa"
+    },
+    "android": {
+      "package": "com.mailpulse.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#fafafa"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#18181b"
+        }
+      ]
+    ]
+  }
+}

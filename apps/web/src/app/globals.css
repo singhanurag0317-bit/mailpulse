@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #fafafa;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f4f4f5;
+  --border-line: #e4e4e7;
+  --text-ink: #18181b;
+  --text-muted: #71717a;
+  --accent: #18181b;
+  --accent-fg: #ffffff;
+}
+
+.dark {
+  --bg-canvas: #111113;
+  --bg-panel: #18181b;
+  --bg-elevated: #222226;
+  --border-line: #2e2e33;
+  --text-ink: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent: #f4f4f5;
+  --accent-fg: #18181b;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.45);
+}
+
+.btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+}
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.kbd {
+  @apply inline-flex items-center justify-center rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted;
+}

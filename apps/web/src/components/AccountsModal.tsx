@@ -1,0 +1,139 @@
+'use client';
+
+import { useState } from 'react';
+import { Check, Circle, Plus, Trash2, X } from 'lucide-react';
+import { EmailAccount } from '@mailpulse/shared';
+import { formatRelativeTime } from '@/lib/format';
+
+export interface SetupStatus {
+  supabaseConfigured: boolean;
+  googleOAuthConfigured: boolean;
+  encryptionKeyConfigured: boolean;
+}
+
+interface AccountsModalProps {
+  open: boolean;
+  mode: 'setup' | 'live';
+  setupStatus: SetupStatus;
+  accounts: EmailAccount[];
+  onClose: () => void;
+  onDisconnect: (id: string) => void;
+}
+
+export function AccountsModal({
+  open,
+  mode,
+  setupStatus,
+  accounts,
+  onClose,
+  onDisconnect,
+}: AccountsModalProps) {
+  const [label, setLabel] = useState('');
+
+  if (!open) return null;
+
+  const connectHref = `/api/auth/google/start?label=${encodeURIComponent(
+    label.trim()
+  )}&color=${encodeURIComponent('#52525b')}`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-xl border border-line bg-panel shadow-xl">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+          <div>
+            <h3 className="text-sm font-semibold">Gmail Accounts</h3>
+            <p className="text-xs text-muted">Connect your real Gmail accounts via Google OAuth.</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-4">
+          {mode !== 'live' && (
+            <div className="rounded-lg border border-line bg-canvas p-3.5 space-y-2 text-xs">
+              <div className="font-medium">Finish setup in apps/web/.env.local</div>
+              <p className="text-muted">
+                All three free keys below are needed before you can sign in with Google:
+              </p>
+              <div className="space-y-1.5 pt-1">
+                <StatusRow ok={setupStatus.supabaseConfigured} label="Supabase URL & Service Key" />
+                <StatusRow ok={setupStatus.googleOAuthConfigured} label="Google OAuth Client ID & Secret" />
+                <StatusRow ok={setupStatus.encryptionKeyConfigured} label="Token Encryption Key" />
+              </div>
+              <p className="pt-1 text-[11px] text-muted">
+                Step-by-step instructions are in <span className="font-mono">SETUP_FREE_CLOUD.md</span>.
+              </p>
+            </div>
+          )}
+
+          {accounts.length > 0 && (
+            <div className="space-y-2">
+              {accounts.map((acc) => (
+                <div
+                  key={acc.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-medium">{acc.label}</div>
+                    <div className="truncate text-[11px] text-muted">
+                      {acc.email}
+                      {acc.lastSyncedAt ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onDisconnect(acc.id)}
+                    className="rounded p-1.5 text-muted hover:bg-elevated hover:text-ink"
+                    title="Disconnect"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2.5 rounded-lg border border-line bg-canvas p-3.5">
+            <input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Account label (e.g. Personal, Work, Jobs)"
+              className="w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
+            />
+            {mode === 'live' ? (
+              <a
+                href={connectHref}
+                className="btn-primary inline-flex w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium"
+              >
+                <Plus className="h-3.5 w-3.5" /> Connect Gmail Account
+              </a>
+            ) : (
+              <button
+                disabled
+                className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-md border border-line bg-elevated px-3 py-2 text-xs text-muted"
+              >
+                <Plus className="h-3.5 w-3.5" /> Connect Gmail Account
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusRow({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      {ok ? (
+        <Check className="h-3.5 w-3.5 text-ink" />
+      ) : (
+        <Circle className="h-3.5 w-3.5 text-muted" />
+      )}
+      <span className={ok ? 'text-ink' : 'text-muted'}>{label}</span>
+    </div>
+  );
+}

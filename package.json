@@ -1,0 +1,17 @@
+{
+  "name": "mailpulse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free unified multi-account Gmail command center for web and Android",
+  "workspaces": [
+    "packages/shared",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/web run build",
+    "build:shared": "npm --workspace=packages/shared run build",
+    "test:shared": "npm --workspace=packages/shared test",
+    "lint": "npm --workspace=apps/web run lint"
+  }
+}

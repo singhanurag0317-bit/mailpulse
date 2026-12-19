@@ -1,0 +1,896 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bell,
+  Check,
+  Circle,
+  Lock,
+  Mail,
+  Menu,
+  Moon,
+  RefreshCw,
+  Search,
+  Sun,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  ComposePayload,
+  DashboardStats,
+  DEFAULT_PRIORITY_RULES,
+  EmailAccount,
+  EmailThread,
+  ExtractedEvent,
+  MailboxView,
+  PriorityRule,
+  ReminderItem,
+  scoreEmail,
+  ThreadActionPayload,
+} from '@mailpulse/shared';
+import { AccountsModal, SetupStatus } from './AccountsModal';
+import { CommandPalette } from './CommandPalette';
+import { ComposeModal } from './ComposeModal';
+import { ReadingPane } from './ReadingPane';
+import { RemindersPanel } from './RemindersPanel';
+import { RulesDrawer } from './RulesDrawer';
+import { Sidebar } from './Sidebar';
+import { ThreadList } from './ThreadList';
+
+const VIEW_TITLES: Record<MailboxView | 'reminders', string> = {
+  priority: 'Important',
+  unified: 'Inbox',
+  jobs: 'Jobs & Interviews',
+  work: 'Work & Clients',
+  starred: 'Starred',
+  snoozed: 'Snoozed',
+  archived: 'Archived',
+  reminders: 'Reminders',
+};
+
+export function CommandCenter() {
+  const [mode, setMode] = useState<'setup' | 'live'>('setup');
+  const [setupStatus, setSetupStatus] = useState<SetupStatus>({
+    supabaseConfigured: false,
+    googleOAuthConfigured: false,
+    encryptionKeyConfigured: false,
+  });
+  const [loaded, setLoaded] = useState(false);
+
+  const [locked, setLocked] = useState(false);
+  const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  // Zero hardcoded fake data — populated exclusively from real backend
+  const [accounts, setAccounts] = useState<EmailAccount[]>([]);
+  const [rules, setRules] = useState<PriorityRule[]>(DEFAULT_PRIORITY_RULES);
+  const [allThreads, setAllThreads] = useState<EmailThread[]>([]);
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
+
+  const [activeView, setActiveView] = useState<MailboxView | 'reminders'>('unified');
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [loadingBody, setLoadingBody] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [darkMode, setDarkMode] = useState(false);
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeInitial, setComposeInitial] = useState<Partial<ComposePayload> | undefined>();
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+  }, [darkMode]);
+
+  const loadLiveData = useCallback(async () => {
+    try {
+      const health = await fetch('/api/health').then((r) => r.json());
+      const nextMode = health.mode === 'live' ? 'live' : 'setup';
+      setMode(nextMode);
+      setSetupStatus({
+        supabaseConfigured: Boolean(health.supabaseConfigured),
+        googleOAuthConfigured: Boolean(health.googleOAuthConfigured),
+        encryptionKeyConfigured: Boolean(health.encryptionKeyConfigured),
+      });
+
+      if (health.accessKeyRequired) {
+        const unlockStatus = await fetch('/api/auth/unlock').then((r) => r.json());
+        if (!unlockStatus.unlocked) {
+          setLocked(true);
+          setLoaded(true);
+          return;
+        }
+      }
+      setLocked(false);
+
+      if (nextMode !== 'live') {
+        setAccounts([]);
+        setAllThreads([]);
+        setReminders([]);
+        setLoaded(true);
+        return;
+      }
+
+      const [accRes, thrRes, ruleRes, remRes] = await Promise.all([
+        fetch('/api/accounts').then((r) => r.json()),
+        fetch('/api/threads?view=unified').then((r) => r.json()),
+        fetch('/api/rules').then((r) => r.json()),
+        fetch('/api/reminders').then((r) => r.json()),
+      ]);
+
+      setAccounts(accRes.accounts || []);
+      setAllThreads(thrRes.threads || []);
+      if (ruleRes.rules) setRules(ruleRes.rules);
+      setReminders(remRes.reminders || []);
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLiveData();
+  }, [loadLiveData]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauth = params.get('oauth');
+    if (oauth === 'connected') {
+      showToast('Gmail account connected');
+      window.history.replaceState({}, '', '/');
+    } else if (oauth) {
+      showToast(`Google sign-in: ${oauth}`);
+      window.history.replaceState({}, '', '/');
+    }
+  }, [showToast]);
+
+  const stats = useMemo<DashboardStats>(() => {
+    const active = allThreads.filter((t) => !t.isArchived && !t.isTrashed);
+    return {
+      totalUnread: active.filter((t) => t.isUnread).length,
+      p1Count: active.filter((t) => t.priorityTier === 'P1').length,
+      p2Count: active.filter((t) => t.priorityTier === 'P2').length,
+      jobsCount: active.filter((t) => t.category === 'INTERVIEW' || t.category === 'JOB')
+        .length,
+      workCount: active.filter((t) => t.category === 'WORK' || t.category === 'CLIENT')
+        .length,
+      snoozedCount: allThreads.filter((t) => Boolean(t.snoozedUntil)).length,
+      pendingReminders: reminders.filter((r) => !r.completed).length,
+    };
+  }, [allThreads, reminders]);
+
+  const visibleThreads = useMemo(() => {
+    if (activeView === 'reminders') return [];
+    let list = allThreads.filter((t) => !t.isTrashed);
+    if (selectedAccountId) list = list.filter((t) => t.accountId === selectedAccountId);
+
+    switch (activeView) {
+      case 'priority':
+        list = list.filter((t) => !t.isArchived && t.priorityTier !== 'NORMAL');
+        break;
+      case 'jobs':
+        list = list.filter(
+          (t) => !t.isArchived && (t.category === 'INTERVIEW' || t.category === 'JOB')
+        );
+        break;
+      case 'work':
+        list = list.filter(
+          (t) => !t.isArchived && (t.category === 'WORK' || t.category === 'CLIENT')
+        );
+        break;
+      case 'starred':
+        list = list.filter((t) => t.isStarred);
+        break;
+      case 'snoozed':
+        list = list.filter((t) => Boolean(t.snoozedUntil));
+        break;
+      case 'archived':
+        list = list.filter((t) => t.isArchived);
+        break;
+      default:
+        list = list.filter((t) => !t.isArchived);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) =>
+        `${t.subject} ${t.fromName} ${t.fromEmail} ${t.snippet} ${t.category} ${t.accountEmail}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
+    return [...list].sort((a, b) =>
+      activeView === 'priority'
+        ? b.priorityScore - a.priorityScore ||
+          new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+        : new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+    );
+  }, [allThreads, activeView, selectedAccountId, searchQuery]);
+
+  const selectedThread = useMemo(
+    () => allThreads.find((t) => t.id === selectedThreadId) || null,
+    [allThreads, selectedThreadId]
+  );
+
+  const handleSelectThread = useCallback(async (thread: EmailThread) => {
+    setSelectedThreadId(thread.id);
+    if (thread.isUnread) {
+      setAllThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
+      );
+      void fetch(`/api/threads/${thread.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'read' }),
+      });
+    }
+
+    if (!thread.messages?.length) {
+      setLoadingBody(true);
+      try {
+        const res = await fetch(`/api/threads/${thread.id}`);
+        if (res.ok) {
+          const data = (await res.json()) as { thread: EmailThread };
+          setAllThreads((prev) =>
+            prev.map((t) => (t.id === thread.id ? { ...t, ...data.thread } : t))
+          );
+        }
+      } finally {
+        setLoadingBody(false);
+      }
+    }
+  }, []);
+
+  const handleThreadAction = useCallback(
+    async (threadId: string, payload: ThreadActionPayload) => {
+      setAllThreads((prev) =>
+        prev.map((t) => {
+          if (t.id !== threadId) return t;
+          switch (payload.action) {
+            case 'archive':
+              return { ...t, isArchived: true };
+            case 'unarchive':
+              return { ...t, isArchived: false };
+            case 'trash':
+              return { ...t, isTrashed: true };
+            case 'star':
+              return { ...t, isStarred: true };
+            case 'unstar':
+              return { ...t, isStarred: false };
+            case 'read':
+              return { ...t, isUnread: false };
+            case 'unread':
+              return { ...t, isUnread: true };
+            case 'snooze':
+              return {
+                ...t,
+                isArchived: true,
+                snoozedUntil:
+                  payload.snoozedUntil || new Date(Date.now() + 24 * 3600_000).toISOString(),
+              };
+            case 'unsnooze':
+              return { ...t, isArchived: false, snoozedUntil: null };
+            default:
+              return t;
+          }
+        })
+      );
+
+      if (payload.action === 'archive' || payload.action === 'trash' || payload.action === 'snooze') {
+        if (selectedThreadId === threadId) setSelectedThreadId(null);
+      }
+
+      await fetch(`/api/threads/${threadId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    },
+    [selectedThreadId]
+  );
+
+  const handleSync = useCallback(async () => {
+    if (mode !== 'live') {
+      setAccountsOpen(true);
+      return;
+    }
+    setSyncing(true);
+    try {
+      const res = await fetch('/api/sync', { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Sync failed');
+        return;
+      }
+      await loadLiveData();
+      showToast('Inbox updated');
+    } finally {
+      setSyncing(false);
+    }
+  }, [mode, loadLiveData, showToast]);
+
+  const handleSend = useCallback(
+    async (payload: ComposePayload) => {
+      const res = await fetch('/api/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to send email');
+        return;
+      }
+      showToast('Email sent');
+    },
+    [showToast]
+  );
+
+  const handleAddRule = useCallback(
+    async (rule: Omit<PriorityRule, 'id' | 'createdAt'>) => {
+      const res = await fetch('/api/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(rule),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Could not save rule');
+        return;
+      }
+      const data = await res.json();
+      const nextRules = [data.rule as PriorityRule, ...rules];
+      setRules(nextRules);
+      setAllThreads((prev) =>
+        prev.map((t) => {
+          const s = scoreEmail(
+            {
+              fromEmail: t.fromEmail,
+              fromName: t.fromName,
+              subject: t.subject,
+              snippet: t.snippet,
+              isStarred: t.isStarred,
+              isGmailImportant: t.isGmailImportant,
+              labels: t.labels,
+              hasAttachments: t.hasAttachments,
+            },
+            nextRules
+          );
+          return {
+            ...t,
+            priorityScore: s.score,
+            priorityTier: s.tier,
+            category: s.category,
+            priorityReasons: s.reasons,
+          };
+        })
+      );
+      showToast('Rule saved');
+    },
+    [rules, showToast]
+  );
+
+  const handleDeleteRule = useCallback(
+    async (id: string) => {
+      await fetch(`/api/rules?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setRules((prev) => prev.filter((r) => r.id !== id));
+      showToast('Rule removed');
+    },
+    [showToast]
+  );
+
+  const handleSaveReminder = useCallback(
+    async (thread: EmailThread, ev: ExtractedEvent) => {
+      const res = await fetch('/api/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          threadId: thread.id,
+          accountEmail: thread.accountEmail,
+          title: ev.title,
+          dueAt: ev.dateIso,
+          meetingUrl: ev.meetingUrl,
+          calendarUrl: ev.calendarUrl,
+        }),
+      });
+      if (!res.ok) {
+        showToast('Could not save reminder');
+        return;
+      }
+      const data = await res.json();
+      setReminders((prev) => [data.reminder, ...prev]);
+      showToast('Reminder saved');
+    },
+    [showToast]
+  );
+
+  const handleToggleReminder = useCallback(async (id: string, completed: boolean) => {
+    setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
+    await fetch('/api/reminders', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, completed }),
+    });
+  }, []);
+
+  const handleDeleteReminder = useCallback(async (id: string) => {
+    setReminders((prev) => prev.filter((r) => r.id !== id));
+    await fetch(`/api/reminders?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }, []);
+
+  const handleCreateManualReminder = useCallback(
+    async (data: { title: string; dueAt: string; calendarUrl: string }) => {
+      const res = await fetch('/api/reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        showToast('Could not create reminder');
+        return;
+      }
+      const json = await res.json();
+      setReminders((prev) => [json.reminder, ...prev]);
+      showToast('Reminder added');
+    },
+    [showToast]
+  );
+
+  const handleDisconnectAccount = useCallback(
+    async (id: string) => {
+      await fetch(`/api/accounts?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      setAllThreads((prev) => prev.filter((t) => t.accountId !== id));
+      showToast('Account removed');
+    },
+    [showToast]
+  );
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    const res = await fetch('/api/auth/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: accessKeyInput }),
+    });
+    if (!res.ok) {
+      setAuthError('Invalid access key');
+      return;
+    }
+    setLocked(false);
+    void loadLiveData();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setPaletteOpen(false);
+        setComposeOpen(false);
+        setRulesOpen(false);
+        setAccountsOpen(false);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+      if (inInput || locked || composeOpen || paletteOpen) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'c' && accounts.length > 0) {
+        e.preventDefault();
+        setComposeInitial(undefined);
+        setComposeOpen(true);
+      } else if (key === 'j' && visibleThreads.length > 0) {
+        const idx = visibleThreads.findIndex((t) => t.id === selectedThreadId);
+        const next = visibleThreads[Math.min(visibleThreads.length - 1, idx + 1)];
+        if (next) void handleSelectThread(next);
+      } else if (key === 'k' && visibleThreads.length > 0) {
+        const idx = visibleThreads.findIndex((t) => t.id === selectedThreadId);
+        const prev = visibleThreads[Math.max(0, idx <= 0 ? 0 : idx - 1)];
+        if (prev) void handleSelectThread(prev);
+      } else if (key === 'e' && selectedThread) {
+        void handleThreadAction(selectedThread.id, { action: 'archive' });
+      } else if (key === 's' && selectedThread) {
+        void handleThreadAction(selectedThread.id, {
+          action: selectedThread.isStarred ? 'unstar' : 'star',
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    locked,
+    composeOpen,
+    paletteOpen,
+    accounts.length,
+    visibleThreads,
+    selectedThreadId,
+    selectedThread,
+    handleSelectThread,
+    handleThreadAction,
+  ]);
+
+  if (locked) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-canvas p-4">
+        <form
+          onSubmit={handleUnlock}
+          className="w-full max-w-sm rounded-xl border border-line bg-panel p-6 shadow-sm space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <Lock className="h-5 w-5 text-ink" />
+            <h1 className="text-base font-semibold">MailPulse</h1>
+          </div>
+          <p className="text-xs text-muted">Enter your access key to open your inbox.</p>
+          <input
+            type="password"
+            required
+            value={accessKeyInput}
+            onChange={(e) => setAccessKeyInput(e.target.value)}
+            placeholder="Access key"
+            className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-ink/40"
+          />
+          {authError && <p className="text-xs text-muted">{authError}</p>}
+          <button
+            type="submit"
+            className="btn-primary w-full rounded-md py-2 text-sm font-medium"
+          >
+            Unlock
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const showSetupScreen = loaded && (mode !== 'live' || accounts.length === 0) && activeView !== 'reminders';
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
+      {/* Simple neutral top bar */}
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:px-4">
+        <button
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          className="rounded-md p-1.5 text-muted hover:bg-elevated md:hidden"
+        >
+          {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+        </button>
+
+        <div className="flex items-center gap-2">
+          <Mail className="h-4 w-4 text-ink" />
+          <span className="text-sm font-semibold tracking-tight">MailPulse</span>
+        </div>
+
+        <div className="mx-auto flex w-full max-w-md items-center gap-2 rounded-md border border-line bg-canvas px-2.5 py-1.5 focus-within:border-ink/35">
+          <Search className="h-3.5 w-3.5 text-muted" />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search mail…"
+            className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted"
+          />
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="hidden items-center gap-0.5 sm:flex"
+            title="Quick search"
+          >
+            <span className="kbd">Ctrl</span>
+            <span className="kbd">K</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => void handleSync()}
+            disabled={syncing}
+            title="Refresh"
+            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink disabled:opacity-40"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            onClick={() => setActiveView('reminders')}
+            title="Reminders"
+            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          >
+            <Bell className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => setAccountsOpen(true)}
+            title="Accounts"
+            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          >
+            <Users className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => setDarkMode((v) => !v)}
+            title={darkMode ? 'Light mode' : 'Dark mode'}
+            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main layout */}
+      <div className="relative flex flex-1 overflow-hidden">
+        <div className="hidden md:flex">
+          <Sidebar
+            activeView={activeView}
+            selectedAccountId={selectedAccountId}
+            accounts={accounts}
+            stats={stats}
+            onSelectView={(v) => {
+              setActiveView(v);
+              setSelectedThreadId(null);
+            }}
+            onSelectAccount={setSelectedAccountId}
+            onOpenCompose={() => {
+              setComposeInitial(undefined);
+              setComposeOpen(true);
+            }}
+            onOpenRules={() => setRulesOpen(true)}
+            onOpenAccounts={() => setAccountsOpen(true)}
+          />
+        </div>
+
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 z-40 flex bg-black/40 md:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <div onClick={(e) => e.stopPropagation()} className="h-full">
+              <Sidebar
+                activeView={activeView}
+                selectedAccountId={selectedAccountId}
+                accounts={accounts}
+                stats={stats}
+                onSelectView={(v) => {
+                  setActiveView(v);
+                  setSelectedThreadId(null);
+                  setMobileMenuOpen(false);
+                }}
+                onSelectAccount={(id) => {
+                  setSelectedAccountId(id);
+                  setMobileMenuOpen(false);
+                }}
+                onOpenCompose={() => {
+                  setMobileMenuOpen(false);
+                  setComposeInitial(undefined);
+                  setComposeOpen(true);
+                }}
+                onOpenRules={() => {
+                  setMobileMenuOpen(false);
+                  setRulesOpen(true);
+                }}
+                onOpenAccounts={() => {
+                  setMobileMenuOpen(false);
+                  setAccountsOpen(true);
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeView === 'reminders' ? (
+          <RemindersPanel
+            reminders={reminders}
+            isConnected={mode === 'live'}
+            onToggle={(id, completed) => void handleToggleReminder(id, completed)}
+            onDelete={(id) => void handleDeleteReminder(id)}
+            onCreate={(d) => void handleCreateManualReminder(d)}
+          />
+        ) : showSetupScreen ? (
+          <main className="flex flex-1 items-center justify-center overflow-y-auto bg-canvas p-6">
+            <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-sm space-y-5">
+              <div>
+                <h1 className="text-lg font-semibold">Connect your Gmail accounts</h1>
+                <p className="mt-1 text-sm text-muted">
+                  No demo data is loaded. Connect your real free Supabase database and Google account to see your emails here.
+                </p>
+              </div>
+
+              <div className="space-y-2.5 rounded-lg border border-line bg-canvas p-4">
+                <SetupStep
+                  done={setupStatus.supabaseConfigured}
+                  title="1. Add Supabase credentials"
+                  desc="Paste SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in apps/web/.env.local"
+                />
+                <SetupStep
+                  done={setupStatus.googleOAuthConfigured}
+                  title="2. Add Google OAuth credentials"
+                  desc="Enable Gmail API and paste GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET & GOOGLE_REDIRECT_URI"
+                />
+                <SetupStep
+                  done={setupStatus.encryptionKeyConfigured}
+                  title="3. Add encryption key"
+                  desc="Set TOKEN_ENCRYPTION_KEY to protect your Gmail tokens"
+                />
+                <SetupStep
+                  done={accounts.length > 0}
+                  title="4. Sign in with your Gmail IDs"
+                  desc="Link each Gmail account (2–5 accounts supported) via Google OAuth"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {mode === 'live' ? (
+                  <button
+                    onClick={() => setAccountsOpen(true)}
+                    className="btn-primary flex-1 rounded-md px-4 py-2 text-sm font-medium"
+                  >
+                    Connect Gmail Account
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setAccountsOpen(true)}
+                    className="btn-primary flex-1 rounded-md px-4 py-2 text-sm font-medium"
+                  >
+                    View Setup Status
+                  </button>
+                )}
+                <button
+                  onClick={() => void loadLiveData()}
+                  className="rounded-md border border-line px-4 py-2 text-sm text-muted hover:bg-elevated hover:text-ink"
+                >
+                  Recheck
+                </button>
+              </div>
+
+              <p className="text-[11px] text-muted">
+                Full $0/month instructions are saved in <span className="font-mono">SETUP_FREE_CLOUD.md</span>.
+              </p>
+            </div>
+          </main>
+        ) : (
+          <div className="flex min-w-0 flex-1 overflow-hidden">
+            <div
+              className={`${
+                selectedThread ? 'hidden lg:flex' : 'flex'
+              } h-full w-full min-w-0 lg:w-auto`}
+            >
+              <ThreadList
+                threads={visibleThreads}
+                selectedThreadId={selectedThreadId}
+                title={VIEW_TITLES[activeView]}
+                hasAccounts={accounts.length > 0}
+                onSelectThread={(t) => void handleSelectThread(t)}
+                onQuickAction={(id, action) => void handleThreadAction(id, { action })}
+                onOpenAccounts={() => setAccountsOpen(true)}
+              />
+            </div>
+
+            <div className={`${selectedThread ? 'flex' : 'hidden lg:flex'} h-full min-w-0 flex-1`}>
+              <ReadingPane
+                thread={selectedThread}
+                loadingBody={loadingBody}
+                onAction={(id, p) => void handleThreadAction(id, p)}
+                onBackMobile={() => setSelectedThreadId(null)}
+                onReply={(thread, replyMode) => {
+                  setComposeInitial({
+                    accountId: thread.accountId,
+                    to: replyMode === 'reply' ? thread.fromEmail : '',
+                    subject:
+                      replyMode === 'reply'
+                        ? thread.subject.startsWith('Re:')
+                          ? thread.subject
+                          : `Re: ${thread.subject}`
+                        : `Fwd: ${thread.subject}`,
+                    body:
+                      replyMode === 'forward'
+                        ? `\n\n--- Forwarded message ---\nFrom: ${thread.fromName} <${thread.fromEmail}>\nSubject: ${thread.subject}\n\n${thread.messages?.[0]?.bodyText || thread.snippet}`
+                        : '',
+                    threadId: replyMode === 'reply' ? thread.gmailThreadId : undefined,
+                  });
+                  setComposeOpen(true);
+                }}
+                onQuickInlineSend={async (thread, text) => {
+                  await handleSend({
+                    accountId: thread.accountId,
+                    to: thread.fromEmail,
+                    subject: thread.subject.startsWith('Re:')
+                      ? thread.subject
+                      : `Re: ${thread.subject}`,
+                    body: text,
+                    threadId: thread.gmailThreadId,
+                  });
+                }}
+                onSaveReminder={(thread, ev) => void handleSaveReminder(thread, ev)}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ComposeModal
+        open={composeOpen}
+        accounts={accounts}
+        initial={composeInitial}
+        onClose={() => setComposeOpen(false)}
+        onSend={handleSend}
+      />
+
+      <RulesDrawer
+        open={rulesOpen}
+        isConnected={mode === 'live'}
+        rules={rules}
+        onClose={() => setRulesOpen(false)}
+        onAddRule={(r) => void handleAddRule(r)}
+        onDeleteRule={(id) => void handleDeleteRule(id)}
+      />
+
+      <AccountsModal
+        open={accountsOpen}
+        mode={mode}
+        setupStatus={setupStatus}
+        accounts={accounts}
+        onClose={() => setAccountsOpen(false)}
+        onDisconnect={(id) => void handleDisconnectAccount(id)}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        threads={allThreads}
+        onClose={() => setPaletteOpen(false)}
+        onSelectView={(v) => {
+          setActiveView(v);
+          setSelectedThreadId(null);
+        }}
+        onSelectThread={(t) => {
+          setActiveView('unified');
+          void handleSelectThread(t);
+        }}
+        onAction={(action) => {
+          if (action === 'compose' && accounts.length > 0) {
+            setComposeInitial(undefined);
+            setComposeOpen(true);
+          } else if (action === 'rules') setRulesOpen(true);
+          else if (action === 'accounts') setAccountsOpen(true);
+          else if (action === 'sync') void handleSync();
+          else if (action === 'theme') setDarkMode((v) => !v);
+        }}
+      />
+
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-lg border border-line bg-panel px-3.5 py-2 text-xs text-ink shadow-md">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SetupStep({ done, title, desc }: { done: boolean; title: string; desc: string }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      {done ? (
+        <Check className="mt-0.5 h-4 w-4 shrink-0 text-ink" />
+      ) : (
+        <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
+      )}
+      <div>
+        <div className={`text-xs font-medium ${done ? 'text-ink line-through opacity-70' : 'text-ink'}`}>
+          {title}
+        </div>
+        <div className="text-[11px] text-muted">{desc}</div>
+      </div>
+    </div>
+  );
+}

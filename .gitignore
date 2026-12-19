@@ -1,0 +1,13 @@
+node_modules/
+.next/
+dist/
+build/
+.expo/
+.env
+.env.local
+.env*.local
+*.log
+*.apk
+*.aab
+.DS_Store
+Thumbs.db
