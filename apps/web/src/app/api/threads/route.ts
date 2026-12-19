@@ -48,20 +48,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ mode: 'setup', threads: [] });
   }
 
-  const view = (req.nextUrl.searchParams.get('view') || 'unified') as MailboxView;
+  const view = (req.nextUrl.searchParams.get('view') || 'unified') as MailboxView | 'all';
   const accountId = req.nextUrl.searchParams.get('accountId') || '';
   const q = (req.nextUrl.searchParams.get('q') || '').trim().toLowerCase();
+  const rawLimit = Number(req.nextUrl.searchParams.get('limit') || '500');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, rawLimit), 1000) : 500;
 
   const supabase = getSupabaseAdmin();
   let query = supabase
     .from('email_threads')
     .select('*, email_accounts!inner(email, label, color)')
     .eq('is_trashed', false)
-    .limit(100);
+    .limit(limit);
 
   if (accountId) query = query.eq('account_id', accountId);
 
-  if (view === 'priority') {
+  if (view === 'all') {
+    query = query.order('last_message_at', { ascending: false });
+  } else if (view === 'priority') {
     query = query
       .eq('is_archived', false)
       .in('priority_tier', ['P1', 'P2'])

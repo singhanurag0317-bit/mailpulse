@@ -97,40 +97,40 @@ export function ReadingPane({
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-panel px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-5 py-3">
         {onBackMobile && (
           <button
             onClick={onBackMobile}
-            className="mr-1 rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink lg:hidden"
+            className="mr-1 rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink lg:hidden"
             title="Back"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-5 w-5" />
           </button>
         )}
 
         <button
           onClick={() => onReply(thread, 'reply')}
-          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-elevated px-2.5 py-1 text-xs font-medium text-ink hover:opacity-85"
+          className="inline-flex items-center gap-2 rounded-lg border border-line bg-elevated px-3.5 py-2 text-sm font-medium text-ink hover:opacity-85"
         >
-          <Reply className="h-3.5 w-3.5" /> Reply
+          <Reply className="h-4 w-4" /> Reply
         </button>
         <button
           onClick={() => onReply(thread, 'forward')}
-          className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1 text-xs text-muted hover:bg-elevated hover:text-ink"
+          className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3.5 py-2 text-sm text-muted hover:bg-elevated hover:text-ink"
         >
-          <Forward className="h-3.5 w-3.5" /> Forward
+          <Forward className="h-4 w-4" /> Forward
         </button>
 
-        <div className="mx-1 h-4 w-px bg-line" />
+        <div className="mx-1 h-5 w-px bg-line" />
 
         <button
           onClick={() =>
             onAction(thread.id, { action: thread.isArchived ? 'unarchive' : 'archive' })
           }
           title="Archive"
-          className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
         >
-          <Archive className="h-4 w-4" />
+          <Archive className="h-[18px] w-[18px]" />
         </button>
 
         <button
@@ -138,9 +138,9 @@ export function ReadingPane({
             onAction(thread.id, { action: thread.isStarred ? 'unstar' : 'star' })
           }
           title="Star"
-          className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
         >
-          <Star className={`h-4 w-4 ${thread.isStarred ? 'fill-ink text-ink' : ''}`} />
+          <Star className={`h-[18px] w-[18px] ${thread.isStarred ? 'fill-ink text-ink' : ''}`} />
         </button>
 
         <button
@@ -148,18 +148,18 @@ export function ReadingPane({
             onAction(thread.id, { action: thread.isUnread ? 'read' : 'unread' })
           }
           title={thread.isUnread ? 'Mark read' : 'Mark unread'}
-          className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
         >
-          {thread.isUnread ? <MailOpen className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+          {thread.isUnread ? <MailOpen className="h-[18px] w-[18px]" /> : <Mail className="h-[18px] w-[18px]" />}
         </button>
 
         <div className="relative">
           <button
             onClick={() => setSnoozeOpen((v) => !v)}
             title="Snooze"
-            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
           >
-            <Clock className="h-4 w-4" />
+            <Clock className="h-[18px] w-[18px]" />
           </button>
           {snoozeOpen && (
             <div className="absolute left-0 top-9 z-20 w-40 rounded-lg border border-line bg-panel p-1 shadow-lg">
@@ -194,9 +194,9 @@ export function ReadingPane({
         <button
           onClick={() => onAction(thread.id, { action: 'trash' })}
           title="Move to Trash"
-          className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
         >
-          <Trash2 className="h-4 w-4" />
+          <Trash2 className="h-[18px] w-[18px]" />
         </button>
 
         <span className="ml-auto hidden text-xs text-muted xl:inline">
@@ -223,7 +223,7 @@ export function ReadingPane({
                 {thread.priorityReasons.join(' · ')}
               </span>
             </div>
-            <h1 className="mt-2.5 text-lg font-semibold leading-snug sm:text-xl">
+            <h1 className="mt-2.5 text-xl font-semibold leading-snug sm:text-2xl">
               {thread.subject}
             </h1>
           </div>
@@ -299,7 +299,7 @@ export function ReadingPane({
                     </span>
                   </div>
 
-                  <div className="mt-4 whitespace-pre-wrap text-[14px] leading-relaxed text-ink">
+                  <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
                     {msg.bodyText}
                   </div>
 
@@ -361,9 +361,9 @@ export function ReadingPane({
               <button
                 disabled={!quickReply.trim() || sending}
                 onClick={handleQuickSend}
-                className="btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40"
               >
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-4 w-4" />
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </div>

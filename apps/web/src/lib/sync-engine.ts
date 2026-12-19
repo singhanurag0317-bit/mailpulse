@@ -60,115 +60,132 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
       const refreshToken = decryptSecret(account.encrypted_refresh_token);
       const accessToken = await refreshAccessToken(refreshToken);
 
-      const threadIds = await gmailListThreadIds(accessToken, 40, 'in:inbox');
+      const threadIds = await gmailListThreadIds(accessToken, 100, 'in:inbox');
 
-      for (const gmailThreadId of threadIds) {
-        const rawThread = await gmailGetThread(accessToken, gmailThreadId, 'full');
-        const messages = rawThread.messages || [];
-        if (!messages.length) continue;
+      // Load already-cached thread IDs so incremental syncs stay fast
+      const { data: existingRows } = await supabase
+        .from('email_threads')
+        .select('id, gmail_thread_id, notified_at')
+        .eq('account_id', account.id)
+        .in('gmail_thread_id', threadIds);
 
-        const firstMsg = parseGmailMessage(messages[0]);
-        const latestMsg = parseGmailMessage(messages[messages.length - 1]);
-        const labelSet = new Set<string>();
-        const allAttachments = messages.flatMap((m) => {
-          (m.labelIds || []).forEach((l) => labelSet.add(l));
-          return parseGmailMessage(m).attachments;
-        });
+      const existingMap = new Map(
+        (existingRows || []).map((row) => [row.gmail_thread_id, row])
+      );
 
-        const labels = Array.from(labelSet);
-        const isUnread = labelSet.has('UNREAD');
-        const isStarred = labelSet.has('STARRED');
-        const isGmailImportant = labelSet.has('IMPORTANT');
-        const isArchived = !labelSet.has('INBOX');
-        const isTrashed = labelSet.has('TRASH');
-        const snippet = (latestMsg.bodyText || messages[messages.length - 1].snippet || '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 180);
+      // Sync new threads first, then refresh existing ones in small parallel batches
+      const orderedIds = [
+        ...threadIds.filter((id) => !existingMap.has(id)),
+        ...threadIds.filter((id) => existingMap.has(id)),
+      ];
 
-        const scored = scoreEmail(
-          {
-            fromEmail: latestMsg.fromEmail,
-            fromName: latestMsg.fromName,
-            subject: firstMsg.subject,
-            snippet,
-            bodyText: latestMsg.bodyText.slice(0, 2000),
-            isStarred,
-            isGmailImportant,
-            labels,
-            hasAttachments: allAttachments.length > 0,
-          },
-          rules
-        );
+      const BATCH_SIZE = 8;
+      for (let i = 0; i < orderedIds.length; i += BATCH_SIZE) {
+        const batch = orderedIds.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (gmailThreadId) => {
+            const rawThread = await gmailGetThread(accessToken, gmailThreadId, 'full');
+            const messages = rawThread.messages || [];
+            if (!messages.length) return;
 
-        const extractedEvents = extractEvents({
-          subject: firstMsg.subject,
-          text: latestMsg.bodyText.slice(0, 3000),
-          referenceDateIso: latestMsg.date,
-        });
+            const firstMsg = parseGmailMessage(messages[0]);
+            const latestMsg = parseGmailMessage(messages[messages.length - 1]);
+            const labelSet = new Set<string>();
+            const allAttachments = messages.flatMap((m) => {
+              (m.labelIds || []).forEach((l) => labelSet.add(l));
+              return parseGmailMessage(m).attachments;
+            });
 
-        const { data: existing } = await supabase
-          .from('email_threads')
-          .select('id, notified_at, snoozed_until')
-          .eq('account_id', account.id)
-          .eq('gmail_thread_id', gmailThreadId)
-          .maybeSingle();
+            const labels = Array.from(labelSet);
+            const isUnread = labelSet.has('UNREAD');
+            const isStarred = labelSet.has('STARRED');
+            const isGmailImportant = labelSet.has('IMPORTANT');
+            const isArchived = !labelSet.has('INBOX');
+            const isTrashed = labelSet.has('TRASH');
+            const snippet = (latestMsg.bodyText || messages[messages.length - 1].snippet || '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 180);
 
-        const { data: upserted } = await supabase
-          .from('email_threads')
-          .upsert(
-            {
-              account_id: account.id,
-              gmail_thread_id: gmailThreadId,
+            const scored = scoreEmail(
+              {
+                fromEmail: latestMsg.fromEmail,
+                fromName: latestMsg.fromName,
+                subject: firstMsg.subject,
+                snippet,
+                bodyText: latestMsg.bodyText.slice(0, 2000),
+                isStarred,
+                isGmailImportant,
+                labels,
+                hasAttachments: allAttachments.length > 0,
+              },
+              rules
+            );
+
+            const extractedEvents = extractEvents({
               subject: firstMsg.subject,
-              snippet,
-              from_name: latestMsg.fromName,
-              from_email: latestMsg.fromEmail,
-              to_addresses: latestMsg.to,
-              last_message_at: latestMsg.date,
-              message_count: messages.length,
-              is_unread: isUnread,
-              is_starred: isStarred,
-              is_gmail_important: isGmailImportant,
-              is_archived: isArchived,
-              is_trashed: isTrashed,
-              labels,
-              priority_score: scored.score,
-              priority_tier: scored.tier,
-              category: scored.category,
-              priority_reasons: scored.reasons,
-              has_attachments: allAttachments.length > 0,
-              attachments: allAttachments,
-              extracted_events: extractedEvents,
-            },
-            { onConflict: 'account_id,gmail_thread_id' }
-          )
-          .select('id')
-          .single();
+              text: latestMsg.bodyText.slice(0, 3000),
+              referenceDateIso: latestMsg.date,
+            });
 
-        synced += 1;
+            const existing = existingMap.get(gmailThreadId);
 
-        // Send push alert once for new unread P1 / P2 threads
-        if (
-          isUnread &&
-          !existing?.notified_at &&
-          (scored.tier === 'P1' || scored.tier === 'P2') &&
-          upserted?.id
-        ) {
-          const pushRes = await sendPriorityPushNotification({
-            title: firstMsg.subject,
-            body: `${latestMsg.fromName} (${account.label}): ${snippet}`,
-            threadId: upserted.id,
-            priorityTier: scored.tier,
-          });
-          if (pushRes.sent > 0) {
-            notified += 1;
-            await supabase
+            const { data: upserted } = await supabase
               .from('email_threads')
-              .update({ notified_at: new Date().toISOString() })
-              .eq('id', upserted.id);
-          }
-        }
+              .upsert(
+                {
+                  account_id: account.id,
+                  gmail_thread_id: gmailThreadId,
+                  subject: firstMsg.subject,
+                  snippet,
+                  from_name: latestMsg.fromName,
+                  from_email: latestMsg.fromEmail,
+                  to_addresses: latestMsg.to,
+                  last_message_at: latestMsg.date,
+                  message_count: messages.length,
+                  is_unread: isUnread,
+                  is_starred: isStarred,
+                  is_gmail_important: isGmailImportant,
+                  is_archived: isArchived,
+                  is_trashed: isTrashed,
+                  labels,
+                  priority_score: scored.score,
+                  priority_tier: scored.tier,
+                  category: scored.category,
+                  priority_reasons: scored.reasons,
+                  has_attachments: allAttachments.length > 0,
+                  attachments: allAttachments,
+                  extracted_events: extractedEvents,
+                },
+                { onConflict: 'account_id,gmail_thread_id' }
+              )
+              .select('id')
+              .single();
+
+            synced += 1;
+
+            if (
+              isUnread &&
+              !existing?.notified_at &&
+              (scored.tier === 'P1' || scored.tier === 'P2') &&
+              upserted?.id
+            ) {
+              const pushRes = await sendPriorityPushNotification({
+                title: firstMsg.subject,
+                body: `${latestMsg.fromName} (${account.label}): ${snippet}`,
+                threadId: upserted.id,
+                priorityTier: scored.tier,
+              });
+              if (pushRes.sent > 0) {
+                notified += 1;
+                await supabase
+                  .from('email_threads')
+                  .update({ notified_at: new Date().toISOString() })
+                  .eq('id', upserted.id);
+              }
+            }
+          })
+        );
       }
 
       // Renew Gmail Pub/Sub watch if topic is configured & expiring within 2 days

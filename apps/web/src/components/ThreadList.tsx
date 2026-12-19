@@ -24,10 +24,10 @@ export function ThreadList({
   onOpenAccounts,
 }: ThreadListProps) {
   return (
-    <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[340px] xl:w-[400px] shrink-0">
-      <div className="flex items-center justify-between border-b border-line px-4 py-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <span className="font-mono text-xs text-muted tabular-nums">
+    <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[400px] xl:w-[460px] shrink-0">
+      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <span className="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
           {threads.length}
         </span>
       </div>
@@ -66,58 +66,58 @@ export function ThreadList({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') onSelectThread(thread);
                 }}
-                className={`group relative cursor-pointer px-4 py-3.5 transition ${
+                className={`group relative cursor-pointer px-5 py-4 transition ${
                   selected ? 'bg-elevated' : 'hover:bg-elevated/50'
                 }`}
               >
                 <div className="flex items-center gap-2">
                   {thread.isUnread && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink" />
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-ink" />
                   )}
                   <span
-                    className={`truncate text-[13px] ${
-                      thread.isUnread ? 'font-semibold text-ink' : 'text-muted'
+                    className={`truncate text-sm ${
+                      thread.isUnread ? 'font-semibold text-ink' : 'font-medium text-muted'
                     }`}
                   >
                     {thread.fromName || thread.fromEmail}
                   </span>
                   <span
                     suppressHydrationWarning
-                    className="ml-auto shrink-0 font-mono text-[11px] text-muted tabular-nums"
+                    className="ml-auto shrink-0 font-mono text-xs text-muted tabular-nums"
                   >
                     {formatRelativeTime(thread.lastMessageAt)}
                   </span>
                 </div>
 
                 <div
-                  className={`mt-1 line-clamp-1 text-[13px] ${
-                    thread.isUnread ? 'font-semibold text-ink' : 'text-ink/85'
+                  className={`mt-1.5 line-clamp-1 text-sm ${
+                    thread.isUnread ? 'font-semibold text-ink' : 'text-ink/90'
                   }`}
                 >
                   {thread.subject}
                 </div>
 
-                <p className="mt-0.5 line-clamp-1 text-xs text-muted">
+                <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted">
                   {thread.snippet}
                 </p>
 
-                <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
+                <div className="mt-2.5 flex items-center gap-2 text-xs text-muted">
                   {thread.priorityTier === 'P1' && (
-                    <span className="rounded bg-ink px-1.5 py-0.5 text-[10px] font-medium text-panel">
+                    <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-medium text-panel">
                       Important
                     </span>
                   )}
                   {thread.category !== 'GENERAL' && (
-                    <span className={`rounded border px-1.5 py-0.5 text-[10px] ${cat.className}`}>
+                    <span className={`rounded border px-2 py-0.5 text-[11px] ${cat.className}`}>
                       {cat.label}
                     </span>
                   )}
                   <span className="truncate">{thread.accountLabel}</span>
-                  {thread.hasAttachments && <Paperclip className="h-3 w-3" />}
-                  {thread.extractedEvents.length > 0 && <Calendar className="h-3 w-3" />}
+                  {thread.hasAttachments && <Paperclip className="h-3.5 w-3.5" />}
+                  {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 
                   <div
-                    className="ml-auto flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition"
+                    className="ml-auto flex items-center gap-1.5 opacity-100 sm:opacity-70 sm:group-hover:opacity-100 transition"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -125,10 +125,10 @@ export function ThreadList({
                         onQuickAction(thread.id, thread.isStarred ? 'unstar' : 'star')
                       }
                       title={thread.isStarred ? 'Unstar' : 'Star'}
-                      className="rounded p-1 hover:bg-panel"
+                      className="rounded-md p-1.5 hover:bg-panel"
                     >
                       <Star
-                        className={`h-3.5 w-3.5 ${
+                        className={`h-4 w-4 ${
                           thread.isStarred ? 'fill-ink text-ink' : 'text-muted'
                         }`}
                       />
@@ -136,9 +136,9 @@ export function ThreadList({
                     <button
                       onClick={() => onQuickAction(thread.id, 'archive')}
                       title="Archive"
-                      className="rounded p-1 text-muted hover:bg-panel hover:text-ink"
+                      className="rounded-md p-1.5 text-muted hover:bg-panel hover:text-ink"
                     >
-                      <Archive className="h-3.5 w-3.5" />
+                      <Archive className="h-4 w-4" />
                     </button>
                   </div>
                 </div>

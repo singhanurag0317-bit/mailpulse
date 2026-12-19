@@ -123,7 +123,7 @@ export function CommandCenter() {
 
       const [accRes, thrRes, ruleRes, remRes] = await Promise.all([
         fetch('/api/accounts').then((r) => r.json()),
-        fetch('/api/threads?view=unified').then((r) => r.json()),
+        fetch('/api/threads?view=all&limit=500').then((r) => r.json()),
         fetch('/api/rules').then((r) => r.json()),
         fetch('/api/reminders').then((r) => r.json()),
       ]);
@@ -565,26 +565,26 @@ export function CommandCenter() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
       {/* Simple neutral top bar */}
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-3 sm:px-4">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-panel px-4 sm:px-5">
         <button
           onClick={() => setMobileMenuOpen((v) => !v)}
-          className="rounded-md p-1.5 text-muted hover:bg-elevated md:hidden"
+          className="rounded-lg p-2 text-muted hover:bg-elevated md:hidden"
         >
-          {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
 
-        <div className="flex items-center gap-2">
-          <Mail className="h-4 w-4 text-ink" />
-          <span className="text-sm font-semibold tracking-tight">MailPulse</span>
+        <div className="flex items-center gap-2.5">
+          <Mail className="h-5 w-5 text-ink" />
+          <span className="text-base font-semibold tracking-tight">MailPulse</span>
         </div>
 
-        <div className="mx-auto flex w-full max-w-md items-center gap-2 rounded-md border border-line bg-canvas px-2.5 py-1.5 focus-within:border-ink/35">
-          <Search className="h-3.5 w-3.5 text-muted" />
+        <div className="mx-auto flex w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
+          <Search className="h-4 w-4 text-muted" />
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search mail…"
-            className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted"
+            placeholder="Search mail across all accounts…"
+            className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
           />
           <button
             onClick={() => setPaletteOpen(true)}
@@ -596,35 +596,35 @@ export function CommandCenter() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={() => void handleSync()}
             disabled={syncing}
             title="Refresh"
-            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink disabled:opacity-40"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink disabled:opacity-40"
           >
-            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
           </button>
           <button
             onClick={() => setActiveView('reminders')}
             title="Reminders"
-            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
           >
-            <Bell className="h-4 w-4" />
+            <Bell className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={() => setAccountsOpen(true)}
             title="Accounts"
-            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
           >
-            <Users className="h-4 w-4" />
+            <Users className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={() => setDarkMode((v) => !v)}
             title={darkMode ? 'Light mode' : 'Dark mode'}
-            className="rounded-md p-1.5 text-muted hover:bg-elevated hover:text-ink"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
           >
-            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
         </div>
       </header>

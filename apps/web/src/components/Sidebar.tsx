@@ -92,36 +92,36 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-line bg-panel xl:w-60">
-      <div className="p-3">
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-line bg-panel xl:w-72">
+      <div className="p-4">
         <button
           onClick={onOpenCompose}
           disabled={accounts.length === 0}
-          className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <PenSquare className="h-4 w-4" />
+          <PenSquare className="h-[18px] w-[18px]" />
           Compose
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2 pb-4">
-        <div className="space-y-0.5">
+      <nav className="flex-1 overflow-y-auto px-3 pb-4">
+        <div className="space-y-1">
           {navItems.map((item) => {
             const active = activeView === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => onSelectView(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition ${
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
                   active
-                    ? 'bg-elevated font-medium text-ink'
+                    ? 'bg-elevated font-semibold text-ink'
                     : 'text-muted hover:bg-elevated/60 hover:text-ink'
                 }`}
               >
                 {item.icon}
                 <span className="truncate">{item.label}</span>
                 {item.badge !== undefined && (
-                  <span className="ml-auto font-mono text-[11px] text-muted tabular-nums">
+                  <span className="ml-auto rounded-md bg-canvas px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums border border-line">
                     {item.badge}
                   </span>
                 )}
@@ -130,13 +130,13 @@ export function Sidebar({
           })}
         </div>
 
-        <div className="mt-6 flex items-center justify-between px-2.5 pb-1.5">
-          <span className="text-[11px] font-medium text-muted">
+        <div className="mt-6 flex items-center justify-between px-3 pb-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted">
             Accounts
           </span>
           <button
             onClick={onOpenAccounts}
-            className="text-[11px] font-medium text-ink hover:underline"
+            className="text-xs font-semibold text-ink hover:underline"
           >
             + Add
           </button>
@@ -188,12 +188,12 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-t border-line p-2">
+      <div className="border-t border-line p-3">
         <button
           onClick={onOpenRules}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-muted transition hover:bg-elevated hover:text-ink"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted transition hover:bg-elevated hover:text-ink"
         >
-          <SlidersHorizontal className="h-4 w-4" />
+          <SlidersHorizontal className="h-[18px] w-[18px]" />
           Priority Rules
         </button>
       </div>
