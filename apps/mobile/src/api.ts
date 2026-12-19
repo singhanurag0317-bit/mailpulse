@@ -121,7 +121,8 @@ export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || 'https://mailpulse-omega.vercel.app'
 ).replace(/\/+$/, '');
 
-let runtimeAccessKey = process.env.EXPO_PUBLIC_ACCESS_KEY || '';
+// Public Expo environment variables are compiled into APKs. Enter the key at runtime.
+let runtimeAccessKey = '';
 
 export function setRuntimeAccessKey(key: string): void {
   runtimeAccessKey = key.trim();

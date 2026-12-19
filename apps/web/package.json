@@ -6,7 +6,9 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:access": "tsc --module commonjs --target ES2022 --esModuleInterop --skipLibCheck --outDir .test-build src/lib/auth.ts src/lib/env.ts && node --test tests/access.test.cjs",
+    "test:smoke": "node --test tests/http-smoke.test.cjs"
   },
   "dependencies": {
     "@mailpulse/shared": "*",

@@ -11,3 +11,7 @@ build/
 *.aab
 .DS_Store
 Thumbs.db
+
+.test-build/
+*.tsbuildinfo
+apps/mobile/google-services.json

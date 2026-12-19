@@ -12,6 +12,8 @@
     "build": "npm --workspace=packages/shared run build && npm --workspace=apps/web run build",
     "build:shared": "npm --workspace=packages/shared run build",
     "test:shared": "npm --workspace=packages/shared test",
-    "lint": "npm --workspace=apps/web run lint"
+    "lint": "npm --workspace=apps/web run lint",
+    "test:access": "npm --workspace=apps/web run test:access",
+    "test:smoke": "npm --workspace=apps/web run test:smoke"
   }
 }

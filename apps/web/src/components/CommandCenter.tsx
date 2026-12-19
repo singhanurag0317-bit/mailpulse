@@ -59,6 +59,7 @@ export function CommandCenter() {
   const [loaded, setLoaded] = useState(false);
 
   const [locked, setLocked] = useState(false);
+  const [accessRequired, setAccessRequired] = useState(false);
   const [accessKeyInput, setAccessKeyInput] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -104,6 +105,7 @@ export function CommandCenter() {
         encryptionKeyConfigured: Boolean(health.encryptionKeyConfigured),
       });
 
+      setAccessRequired(Boolean(health.accessKeyRequired));
       if (health.accessKeyRequired) {
         const unlockStatus = await fetch('/api/auth/unlock').then((r) => r.json());
         if (!unlockStatus.unlocked) {
@@ -466,9 +468,11 @@ export function CommandCenter() {
       body: JSON.stringify({ key: accessKeyInput }),
     });
     if (!res.ok) {
-      setAuthError('Invalid access key');
+      const error = await res.json().catch(() => ({}));
+      setAuthError(error.error || 'Could not unlock MailPulse');
       return;
     }
+    setAccessKeyInput('');
     setLocked(false);
     void loadLiveData();
   };
@@ -556,6 +560,7 @@ export function CommandCenter() {
           >
             Unlock
           </button>
+          <Link href="/demo" className="block text-center text-xs underline underline-offset-4">Try the sample inbox</Link>
         </form>
       </div>
     );
@@ -627,6 +632,24 @@ export function CommandCenter() {
           >
             {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
+          {accessRequired && (
+            <button
+              type="button"
+              title="Lock MailPulse"
+              className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
+              onClick={async () => {
+                try {
+                  const res = await fetch('/api/auth/unlock', { method: 'DELETE' });
+                  if (!res.ok) throw new Error('Lock failed');
+                  window.location.reload();
+                } catch {
+                  showToast('Could not lock MailPulse. Please try again.');
+                }
+              }}
+            >
+              <Lock className="h-[18px] w-[18px]" />
+            </button>
+          )}
         </div>
       </header>
 

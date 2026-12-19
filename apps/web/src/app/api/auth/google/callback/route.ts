@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyRequestAccess } from '@/lib/auth';
 import { encryptSecret } from '@/lib/crypto';
 import { getAppUrl, isLiveMode } from '@/lib/env';
 import { exchangeCodeForTokens, fetchGoogleProfile } from '@/lib/gmail';
@@ -11,6 +12,10 @@ export async function GET(req: NextRequest) {
   const baseUrl = getAppUrl();
   if (!isLiveMode()) {
     return NextResponse.redirect(`${baseUrl}/?oauth=unconfigured`);
+  }
+
+  if (!verifyRequestAccess(req)) {
+    return NextResponse.redirect(`${baseUrl}/?oauth=locked`);
   }
 
   const code = req.nextUrl.searchParams.get('code');
@@ -72,7 +77,7 @@ export async function GET(req: NextRequest) {
     res.cookies.delete('mp_oauth_nonce');
     return res;
   } catch (err) {
-    console.error('OAuth callback error:', err);
+    console.error('OAuth callback failed');
     return NextResponse.redirect(`${baseUrl}/?oauth=error`);
   }
 }

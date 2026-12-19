@@ -76,8 +76,8 @@ This keeps your inbox fresh, triggers P1/P2 push alerts, and prevents Supabase's
 2. Configure `apps/mobile/.env` (copy from `.env.example`):
    ```env
    EXPO_PUBLIC_API_URL=https://YOUR-APP.vercel.app
-   EXPO_PUBLIC_ACCESS_KEY=YOUR_MAILPULSE_ACCESS_KEY
    ```
+   Enter the access key in the app at runtime. Do not put it in an EXPO_PUBLIC variable.
 3. Build a **free installable APK** using Expo EAS Build:
    ```powershell
    cd c:\Users\hp\OneDrive\Documents\mailpulse\apps\mobile
