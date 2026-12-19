@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
   FlatList,
   Linking,
   Modal,
@@ -13,319 +15,1466 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { Feather } from '@expo/vector-icons';
 import {
+  API_BASE_URL,
+  buildGoogleCalendarUrl,
+  createReminder,
+  createRule,
+  deleteReminder,
+  deleteRule,
+  disconnectAccount,
+  EmailCategory,
   fetchDashboard,
+  fetchThreadDetail,
+  fetchThreadsByView,
+  MailboxView,
   MobileAccount,
+  MobileEvent,
   MobileReminder,
+  MobileRule,
   MobileThread,
   performThreadAction,
+  RuleType,
   sendMail,
   setRuntimeAccessKey,
+  ThreadAction,
+  toggleReminder,
+  triggerSync,
 } from './src/api';
 import { setupAndroidPushNotifications } from './src/notifications';
-import { colors } from './src/theme';
+import {
+  categoryLabel,
+  darkColors,
+  formatBytes,
+  formatFullTimestamp,
+  formatRelativeTime,
+  lightColors,
+  ThemeColors,
+} from './src/theme';
 
-type Tab = 'priority' | 'unified' | 'reminders' | 'accounts';
+type ActiveView = MailboxView | 'reminders';
+
+const VIEW_TITLES: Record<ActiveView, string> = {
+  priority: 'Important',
+  unified: 'Inbox',
+  jobs: 'Jobs & Interviews',
+  work: 'Work & Clients',
+  starred: 'Starred',
+  snoozed: 'Snoozed',
+  archived: 'Archived',
+  reminders: 'Reminders',
+};
+
+const NAV_ITEMS: {
+  id: ActiveView;
+  label: string;
+  icon: React.ComponentProps<typeof Feather>['name'];
+}[] = [
+  { id: 'priority', label: 'Important', icon: 'bookmark' },
+  { id: 'unified', label: 'Inbox', icon: 'inbox' },
+  { id: 'jobs', label: 'Jobs & Interviews', icon: 'briefcase' },
+  { id: 'work', label: 'Work & Clients', icon: 'layers' },
+  { id: 'starred', label: 'Starred', icon: 'star' },
+  { id: 'snoozed', label: 'Snoozed', icon: 'clock' },
+  { id: 'archived', label: 'Archived', icon: 'archive' },
+  { id: 'reminders', label: 'Reminders', icon: 'calendar' },
+];
+
+const CATEGORIES: EmailCategory[] = [
+  'INTERVIEW',
+  'JOB',
+  'WORK',
+  'CLIENT',
+  'SECURITY',
+  'FINANCE',
+];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('unified');
+  const [darkMode, setDarkMode] = useState(false);
+  const c = darkMode ? darkColors : lightColors;
+  const styles = useMemo(() => makeStyles(c), [c]);
+
+  const [activeView, setActiveView] = useState<ActiveView>('unified');
+  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   const [connected, setConnected] = useState(false);
   const [needsKey, setNeedsKey] = useState(false);
   const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [authError, setAuthError] = useState('');
+
   const [accounts, setAccounts] = useState<MobileAccount[]>([]);
   const [threads, setThreads] = useState<MobileThread[]>([]);
+  const [inboxThreads, setInboxThreads] = useState<MobileThread[]>([]);
   const [reminders, setReminders] = useState<MobileReminder[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [rules, setRules] = useState<MobileRule[]>([]);
 
+  const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [loadingBody, setLoadingBody] = useState(false);
+  const [loadingView, setLoadingView] = useState(false);
+
+  // Drawers & Modals
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerAnim = useMemo(() => new Animated.Value(-290), []);
   const [selected, setSelected] = useState<MobileThread | null>(null);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+
+  // Compose state
+  const [fromAccountId, setFromAccountId] = useState('');
   const [to, setTo] = useState('');
+  const [cc, setCc] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
-  const [fromAccountId, setFromAccountId] = useState('');
+  const [replyThreadId, setReplyThreadId] = useState<string | undefined>();
+  const [sending, setSending] = useState(false);
+  const [quickReply, setQuickReply] = useState('');
 
-  const load = useCallback(async () => {
-    const view = tab === 'priority' ? 'priority' : 'unified';
-    const data = await fetchDashboard(view);
-    setConnected(data.connected);
-    setNeedsKey(Boolean(data.needsKey));
-    setAccounts(data.accounts);
-    setThreads(data.threads);
-    setReminders(data.reminders);
-    if (!fromAccountId && data.accounts[0]) {
-      setFromAccountId(data.accounts[0].id);
-    }
-  }, [tab, fromAccountId]);
+  // Manual reminder state
+  const [remTitle, setRemTitle] = useState('');
+  const [remHoursOffset, setRemHoursOffset] = useState(24);
+
+  // Rule creation state
+  const [ruleType, setRuleType] = useState<RuleType>('vip_sender');
+  const [ruleCategory, setRuleCategory] = useState<EmailCategory>('INTERVIEW');
+  const [ruleLabel, setRuleLabel] = useState('');
+  const [rulePattern, setRulePattern] = useState('');
+  const [ruleWeight, setRuleWeight] = useState('35');
+
+  // Toast
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
+  }, []);
+
+  // Animate sidebar drawer
+  const openDrawer = () => {
+    setDrawerOpen(true);
+    Animated.timing(drawerAnim, {
+      toValue: 0,
+      duration: 210,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const closeDrawer = () => {
+    Animated.timing(drawerAnim, {
+      toValue: -290,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => setDrawerOpen(false));
+  };
+
+  const loadAll = useCallback(
+    async (viewOverride?: ActiveView) => {
+      const targetView = viewOverride ?? activeView;
+      const mailView: MailboxView = targetView === 'reminders' ? 'unified' : targetView;
+      const data = await fetchDashboard('unified');
+      setConnected(data.connected);
+      setNeedsKey(Boolean(data.needsKey));
+      setAccounts(data.accounts);
+      setInboxThreads(data.threads);
+      setReminders(data.reminders);
+      setRules(data.rules);
+
+      if (data.connected) {
+        setAuthError('');
+        if (!fromAccountId && data.accounts[0]) {
+          setFromAccountId(data.accounts[0].id);
+        }
+        if (mailView === 'unified') {
+          setThreads(data.threads);
+        } else {
+          const list = await fetchThreadsByView(mailView);
+          setThreads(list);
+        }
+      }
+    },
+    [activeView, fromAccountId]
+  );
 
   useEffect(() => {
-    void load();
+    void loadAll();
     void setupAndroidPushNotifications();
-  }, [load]);
+  }, []);
+
+  const switchView = async (view: ActiveView) => {
+    setActiveView(view);
+    setSelected(null);
+    closeDrawer();
+    if (view === 'reminders') return;
+    setLoadingView(true);
+    try {
+      const list = view === 'unified' ? inboxThreads : await fetchThreadsByView(view);
+      setThreads(list);
+    } finally {
+      setLoadingView(false);
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load();
+    await loadAll();
     setRefreshing(false);
   };
 
-  const handleArchive = async (id: string) => {
-    setThreads((prev) => prev.filter((t) => t.id !== id));
+  const handleSync = async () => {
+    if (!connected || syncing) return;
+    setSyncing(true);
+    try {
+      const ok = await triggerSync();
+      await loadAll();
+      showToast(ok ? 'Inbox synced' : 'Could not sync now');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleUnlock = async () => {
+    if (!accessKeyInput.trim()) return;
+    setRuntimeAccessKey(accessKeyInput.trim());
+    setAuthError('');
+    const data = await fetchDashboard('unified');
+    if (data.needsKey) {
+      setAuthError('Invalid access key');
+      return;
+    }
+    setConnected(data.connected);
+    setNeedsKey(false);
+    setAccounts(data.accounts);
+    setInboxThreads(data.threads);
+    setThreads(data.threads);
+    setReminders(data.reminders);
+    setRules(data.rules);
+    if (data.accounts[0]) setFromAccountId(data.accounts[0].id);
+    setAccessKeyInput('');
+  };
+
+  const handleLock = () => {
+    closeDrawer();
+    setRuntimeAccessKey('');
+    setConnected(false);
+    setNeedsKey(true);
+    setThreads([]);
+    setInboxThreads([]);
+    setAccounts([]);
+    setReminders([]);
     setSelected(null);
-    await performThreadAction(id, 'archive');
+  };
+
+  const openThread = async (thread: MobileThread) => {
+    setSelected(thread);
+    setQuickReply('');
+
+    if (thread.isUnread) {
+      setThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
+      );
+      setInboxThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
+      );
+      void performThreadAction(thread.id, 'read');
+    }
+
+    if (!thread.messages?.length) {
+      setLoadingBody(true);
+      try {
+        const full = await fetchThreadDetail(thread.id);
+        if (full) {
+          setSelected(full);
+          setThreads((prev) => prev.map((t) => (t.id === full.id ? full : t)));
+          setInboxThreads((prev) => prev.map((t) => (t.id === full.id ? full : t)));
+        }
+      } finally {
+        setLoadingBody(false);
+      }
+    }
+  };
+
+  const handleAction = async (
+    threadId: string,
+    action: ThreadAction,
+    snoozedUntil?: string
+  ) => {
+    const patch = (t: MobileThread): MobileThread => {
+      if (t.id !== threadId) return t;
+      switch (action) {
+        case 'archive':
+          return { ...t, isArchived: true };
+        case 'unarchive':
+          return { ...t, isArchived: false };
+        case 'trash':
+          return { ...t, isTrashed: true };
+        case 'star':
+          return { ...t, isStarred: true };
+        case 'unstar':
+          return { ...t, isStarred: false };
+        case 'read':
+          return { ...t, isUnread: false };
+        case 'unread':
+          return { ...t, isUnread: true };
+        case 'snooze':
+          return { ...t, isArchived: true, snoozedUntil: snoozedUntil || null };
+        case 'unsnooze':
+          return { ...t, isArchived: false, snoozedUntil: null };
+        default:
+          return t;
+      }
+    };
+
+    if (action === 'archive' || action === 'trash' || action === 'snooze') {
+      setThreads((prev) => prev.filter((t) => t.id !== threadId));
+      setInboxThreads((prev) => prev.filter((t) => t.id !== threadId));
+      if (selected?.id === threadId) setSelected(null);
+    } else {
+      setThreads((prev) => prev.map(patch));
+      setInboxThreads((prev) => prev.map(patch));
+      if (selected?.id === threadId) setSelected((prev) => (prev ? patch(prev) : null));
+    }
+
+    await performThreadAction(threadId, action, snoozedUntil);
+
+    const toastMap: Record<ThreadAction, string> = {
+      archive: 'Archived',
+      unarchive: 'Moved to inbox',
+      trash: 'Moved to trash',
+      star: 'Starred',
+      unstar: 'Star removed',
+      read: 'Marked read',
+      unread: 'Marked unread',
+      snooze: 'Snoozed',
+      unsnooze: 'Snooze cleared',
+    };
+    showToast(toastMap[action]);
+  };
+
+  const openCompose = (opts?: {
+    accountId?: string;
+    to?: string;
+    subject?: string;
+    body?: string;
+    threadId?: string;
+  }) => {
+    closeDrawer();
+    setFromAccountId(opts?.accountId || accounts[0]?.id || '');
+    setTo(opts?.to || '');
+    setCc('');
+    setSubject(opts?.subject || '');
+    setBody(opts?.body || '');
+    setReplyThreadId(opts?.threadId);
+    setComposeOpen(true);
   };
 
   const handleSend = async () => {
-    if (!to.trim() || !subject.trim() || !body.trim()) return;
-    const ok = await sendMail({
-      accountId: fromAccountId || accounts[0]?.id || '',
-      to: to.trim(),
-      subject: subject.trim(),
-      body,
-      threadId: selected?.gmailThreadId,
-    });
-    if (ok) {
-      setComposeOpen(false);
-      setTo('');
-      setSubject('');
-      setBody('');
+    if (!to.trim() || !subject.trim() || !body.trim()) {
+      showToast('Fill To, Subject, and Message');
+      return;
+    }
+    setSending(true);
+    try {
+      const res = await sendMail({
+        accountId: fromAccountId || accounts[0]?.id || '',
+        to: to.trim(),
+        cc: cc.trim() || undefined,
+        subject: subject.trim(),
+        body,
+        threadId: replyThreadId,
+      });
+      if (res.ok) {
+        setComposeOpen(false);
+        setTo('');
+        setCc('');
+        setSubject('');
+        setBody('');
+        setReplyThreadId(undefined);
+        showToast('Email sent');
+      } else {
+        showToast(res.error || 'Failed to send');
+      }
+    } finally {
+      setSending(false);
     }
   };
+
+  const handleQuickReply = async () => {
+    if (!selected || !quickReply.trim()) return;
+    setSending(true);
+    try {
+      const res = await sendMail({
+        accountId: selected.accountId,
+        to: selected.fromEmail,
+        subject: selected.subject.startsWith('Re:')
+          ? selected.subject
+          : `Re: ${selected.subject}`,
+        body: quickReply.trim(),
+        threadId: selected.gmailThreadId,
+      });
+      if (res.ok) {
+        setQuickReply('');
+        showToast('Reply sent');
+      } else {
+        showToast(res.error || 'Reply failed');
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSaveEventReminder = async (thread: MobileThread, ev: MobileEvent) => {
+    const created = await createReminder({
+      threadId: thread.id,
+      accountEmail: thread.accountEmail,
+      title: ev.title,
+      dueAt: ev.dateIso,
+      meetingUrl: ev.meetingUrl,
+      calendarUrl: ev.calendarUrl,
+    });
+    if (created) {
+      setReminders((prev) => [created, ...prev]);
+      showToast('Reminder saved');
+    } else {
+      showToast('Could not save reminder');
+    }
+  };
+
+  const handleAddManualReminder = async () => {
+    if (!remTitle.trim()) return;
+    const due = new Date(Date.now() + remHoursOffset * 3600_000);
+    const created = await createReminder({
+      title: remTitle.trim(),
+      dueAt: due.toISOString(),
+      calendarUrl: buildGoogleCalendarUrl(remTitle.trim(), due),
+    });
+    if (created) {
+      setReminders((prev) => [created, ...prev]);
+      setRemTitle('');
+      showToast('Reminder added');
+    }
+  };
+
+  const handleToggleReminder = async (id: string, completed: boolean) => {
+    setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
+    await toggleReminder(id, completed);
+  };
+
+  const handleDeleteReminder = async (id: string) => {
+    setReminders((prev) => prev.filter((r) => r.id !== id));
+    await deleteReminder(id);
+    showToast('Reminder deleted');
+  };
+
+  const handleAddRule = async () => {
+    if (!ruleLabel.trim() || !rulePattern.trim()) return;
+    const created = await createRule({
+      type: ruleType,
+      category: ruleCategory,
+      label: ruleLabel.trim(),
+      pattern: rulePattern.trim(),
+      weight: Number(ruleWeight) || 25,
+    });
+    if (created) {
+      setRules((prev) => [created, ...prev]);
+      setRuleLabel('');
+      setRulePattern('');
+      showToast('Rule saved');
+    } else {
+      showToast('Could not save rule');
+    }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    setRules((prev) => prev.filter((r) => r.id !== id));
+    await deleteRule(id);
+    showToast('Rule removed');
+  };
+
+  const handleDisconnectAccount = async (id: string) => {
+    const ok = await disconnectAccount(id);
+    if (ok) {
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      setThreads((prev) => prev.filter((t) => t.accountId !== id));
+      setInboxThreads((prev) => prev.filter((t) => t.accountId !== id));
+      if (selectedAccountId === id) setSelectedAccountId('');
+      showToast('Account removed');
+    }
+  };
+
+  // Sidebar live counts
+  const counts = useMemo<Partial<Record<ActiveView, number>>>(() => {
+    return {
+      priority: inboxThreads.filter((t) => t.priorityTier !== 'NORMAL').length || undefined,
+      unified: inboxThreads.filter((t) => t.isUnread).length || undefined,
+      jobs:
+        inboxThreads.filter((t) => t.category === 'INTERVIEW' || t.category === 'JOB')
+          .length || undefined,
+      work:
+        inboxThreads.filter((t) => t.category === 'WORK' || t.category === 'CLIENT')
+          .length || undefined,
+      reminders: reminders.filter((r) => !r.completed).length || undefined,
+    };
+  }, [inboxThreads, reminders]);
+
+  // Filtered threads by account + search
+  const visibleThreads = useMemo(() => {
+    let list = threads;
+    if (selectedAccountId) {
+      list = list.filter((t) => t.accountId === selectedAccountId);
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((t) =>
+        `${t.subject} ${t.fromName} ${t.fromEmail} ${t.snippet} ${t.accountEmail}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+    return list;
+  }, [threads, selectedAccountId, searchQuery]);
+
+  const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
+  const pendingReminders = reminders.filter((r) => !r.completed);
+  const completedReminders = reminders.filter((r) => r.completed);
+
+  const selectedMessages = selected
+    ? selected.messages?.length
+      ? selected.messages
+      : [
+          {
+            id: selected.id,
+            gmailMessageId: selected.gmailThreadId,
+            fromName: selected.fromName,
+            fromEmail: selected.fromEmail,
+            to: selected.to || [],
+            subject: selected.subject,
+            date: selected.lastMessageAt,
+            bodyText: selected.bodyText || selected.snippet,
+            attachments: selected.attachments || [],
+          },
+        ]
+    : [];
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root}>
-        <StatusBar style="dark" />
+        <StatusBar style={darkMode ? 'light' : 'dark'} />
 
+        {/* Header Bar (matches laptop web app) */}
         <View style={styles.header}>
-          <Text style={styles.brand}>MailPulse</Text>
-          <Pressable
-            disabled={accounts.length === 0}
-            style={[styles.primaryBtn, accounts.length === 0 && { opacity: 0.35 }]}
-            onPress={() => setComposeOpen(true)}
-          >
-            <Text style={styles.primaryBtnText}>Compose</Text>
-          </Pressable>
+          <View style={styles.rowCenter}>
+            {connected && (
+              <Pressable onPress={openDrawer} style={styles.iconBtn} hitSlop={8}>
+                <Feather name="menu" size={20} color={c.ink} />
+              </Pressable>
+            )}
+            <Feather name="mail" size={16} color={c.ink} />
+            <Text style={styles.brand}>MailPulse</Text>
+          </View>
+
+          {connected && (
+            <View style={styles.rowCenter}>
+              <Pressable
+                onPress={() => {
+                  setSearchOpen((v) => !v);
+                  if (searchOpen) setSearchQuery('');
+                }}
+                style={styles.iconBtn}
+                hitSlop={6}
+              >
+                <Feather name={searchOpen ? 'x' : 'search'} size={18} color={c.muted} />
+              </Pressable>
+              <Pressable onPress={() => void handleSync()} style={styles.iconBtn} hitSlop={6}>
+                {syncing ? (
+                  <ActivityIndicator size="small" color={c.ink} />
+                ) : (
+                  <Feather name="refresh-cw" size={17} color={c.muted} />
+                )}
+              </Pressable>
+              <Pressable onPress={() => setDarkMode((v) => !v)} style={styles.iconBtn} hitSlop={6}>
+                <Feather name={darkMode ? 'sun' : 'moon'} size={18} color={c.muted} />
+              </Pressable>
+              <Pressable
+                onPress={() => openCompose()}
+                disabled={accounts.length === 0}
+                style={[styles.composeIconBtn, accounts.length === 0 && { opacity: 0.35 }]}
+              >
+                <Feather name="edit" size={15} color={c.accentText} />
+              </Pressable>
+            </View>
+          )}
         </View>
 
+        {/* Expandable Search Bar */}
+        {connected && searchOpen && activeView !== 'reminders' && (
+          <View style={styles.searchBar}>
+            <Feather name="search" size={14} color={c.muted} />
+            <TextInput
+              autoFocus
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search mail…"
+              placeholderTextColor={c.muted}
+              style={styles.searchInput}
+            />
+            {searchQuery.length > 0 && (
+              <Pressable onPress={() => setSearchQuery('')}>
+                <Feather name="x-circle" size={15} color={c.muted} />
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {/* Main Content */}
         {!connected ? (
           <View style={styles.emptyWrap}>
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>
-                {needsKey ? 'Unlock MailPulse' : 'Connect your Gmail accounts'}
-              </Text>
+              <View style={[styles.rowCenter, { gap: 8, marginBottom: 4 }]}>
+                <Feather name="lock" size={18} color={c.ink} />
+                <Text style={styles.emptyTitle}>
+                  {needsKey ? 'Unlock MailPulse' : 'Connect your Gmail accounts'}
+                </Text>
+              </View>
               <Text style={styles.emptyDesc}>
                 {needsKey
-                  ? 'Enter your MailPulse access key to load your synced Gmail accounts.'
+                  ? 'Enter your MailPulse access key to open your 4 synced Gmail accounts.'
                   : 'Connect your real Gmail accounts on the web app first, then pull to refresh.'}
               </Text>
               {needsKey && (
-                <View style={{ marginTop: 12, gap: 10 }}>
+                <View style={{ marginTop: 14, gap: 10 }}>
                   <TextInput
                     secureTextEntry
                     placeholder="Access key"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={c.muted}
                     value={accessKeyInput}
                     onChangeText={setAccessKeyInput}
+                    onSubmitEditing={() => void handleUnlock()}
                     style={styles.input}
                   />
-                  <Pressable
-                    style={styles.primaryBtn}
-                    onPress={() => {
-                      setRuntimeAccessKey(accessKeyInput);
-                      void load();
-                    }}
-                  >
-                    <Text style={[styles.primaryBtnText, { textAlign: 'center', paddingVertical: 4 }]}>
-                      Unlock
-                    </Text>
+                  {authError ? <Text style={styles.meta}>{authError}</Text> : null}
+                  <Pressable style={styles.primaryBtnFull} onPress={() => void handleUnlock()}>
+                    <Text style={styles.primaryBtnText}>Unlock</Text>
                   </Pressable>
                 </View>
               )}
+              {!needsKey && (
+                <Pressable
+                  style={[styles.secondaryBtn, { marginTop: 14, alignSelf: 'flex-start' }]}
+                  onPress={() => void loadAll()}
+                >
+                  <Text style={styles.secondaryBtnText}>Retry connection</Text>
+                </Pressable>
+              )}
             </View>
           </View>
-        ) : tab === 'reminders' ? (
-          <FlatList
-            data={reminders}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        ) : activeView === 'reminders' ? (
+          <ScrollView
+            style={{ flex: 1 }}
             contentContainerStyle={styles.listPad}
-            ListEmptyComponent={<Text style={styles.emptyText}>No reminders yet.</Text>}
-            renderItem={({ item }) => (
-              <View style={styles.card}>
-                <Text style={styles.cardSubject}>{item.title}</Text>
-                <Text style={styles.meta}>{new Date(item.dueAt).toLocaleString()}</Text>
-                {item.meetingUrl && (
-                  <Pressable
-                    style={styles.secondaryBtn}
-                    onPress={() => void Linking.openURL(item.meetingUrl!)}
-                  >
-                    <Text style={styles.secondaryBtnText}>Join meeting</Text>
-                  </Pressable>
-                )}
-              </View>
-            )}
-          />
-        ) : tab === 'accounts' ? (
-          <ScrollView contentContainerStyle={styles.listPad}>
-            {accounts.map((acc) => (
-              <View key={acc.id} style={styles.card}>
-                <Text style={styles.cardSubject}>{acc.label}</Text>
-                <Text style={styles.meta}>{acc.email}</Text>
-              </View>
-            ))}
-            <Text style={styles.hint}>
-              Add or remove Gmail accounts from the web app. Mobile stays in sync automatically.
-            </Text>
-          </ScrollView>
-        ) : (
-          <FlatList
-            data={threads}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-            contentContainerStyle={styles.listPad}
-            ListEmptyComponent={<Text style={styles.emptyText}>No emails here.</Text>}
-            renderItem={({ item }) => (
-              <Pressable style={styles.card} onPress={() => setSelected(item)}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.sender} numberOfLines={1}>
-                    {item.fromName || item.fromEmail}
-                  </Text>
-                  {item.priorityTier === 'P1' && (
-                    <Text style={styles.impBadge}>Important</Text>
-                  )}
-                </View>
-                <Text
-                  style={[styles.cardSubject, item.isUnread && { fontWeight: '700' }]}
-                  numberOfLines={2}
-                >
-                  {item.subject}
-                </Text>
-                <Text style={styles.snippet} numberOfLines={2}>
-                  {item.snippet}
-                </Text>
-                <Text style={styles.meta}>{item.accountLabel}</Text>
-              </Pressable>
-            )}
-          />
-        )}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink} />
+            }
+          >
+            <View style={styles.subHeaderRow}>
+              <Text style={styles.viewTitle}>Reminders</Text>
+              <Text style={styles.metaCount}>{pendingReminders.length} open</Text>
+            </View>
 
-        <View style={styles.navBar}>
-          {(
-            [
-              ['priority', 'Important'],
-              ['unified', 'Inbox'],
-              ['reminders', 'Reminders'],
-              ['accounts', 'Accounts'],
-            ] as [Tab, string][]
-          ).map(([id, label]) => (
-            <Pressable key={id} style={styles.navBtn} onPress={() => setTab(id)}>
-              <Text
+            {/* Quick Add Reminder */}
+            <View style={styles.card}>
+              <TextInput
+                value={remTitle}
+                onChangeText={setRemTitle}
+                placeholder="Add a reminder…"
+                placeholderTextColor={c.muted}
+                style={styles.input}
+              />
+              <View style={[styles.chipRow, { marginTop: 10 }]}>
+                {[
+                  { label: 'In 3h', hrs: 3 },
+                  { label: 'Tomorrow', hrs: 24 },
+                  { label: 'In 3 days', hrs: 72 },
+                  { label: 'Next week', hrs: 168 },
+                ].map((opt) => (
+                  <Pressable
+                    key={opt.hrs}
+                    onPress={() => setRemHoursOffset(opt.hrs)}
+                    style={[
+                      styles.chip,
+                      remHoursOffset === opt.hrs && styles.chipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        remHoursOffset === opt.hrs && styles.chipTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                disabled={!remTitle.trim()}
+                onPress={() => void handleAddManualReminder()}
                 style={[
-                  styles.navLabel,
-                  tab === id && { color: colors.ink, fontWeight: '700' },
+                  styles.primaryBtnFull,
+                  { marginTop: 10 },
+                  !remTitle.trim() && { opacity: 0.4 },
                 ]}
               >
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <Modal visible={Boolean(selected)} animationType="slide" onRequestClose={() => setSelected(null)}>
-          <SafeAreaView style={styles.root}>
-            <View style={styles.header}>
-              <Pressable onPress={() => setSelected(null)}>
-                <Text style={{ color: colors.ink, fontWeight: '600' }}>← Back</Text>
+                <Text style={styles.primaryBtnText}>+ Add Reminder</Text>
               </Pressable>
-              <View style={styles.rowCenter}>
-                <Pressable
-                  style={[styles.secondaryBtn, { marginRight: 8 }]}
-                  onPress={() => selected && void handleArchive(selected.id)}
-                >
-                  <Text style={styles.secondaryBtnText}>Archive</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.primaryBtn}
-                  onPress={() => {
-                    if (!selected) return;
-                    setFromAccountId(selected.accountId);
-                    setTo(selected.fromEmail);
-                    setSubject(`Re: ${selected.subject}`);
-                    setComposeOpen(true);
-                  }}
-                >
-                  <Text style={styles.primaryBtnText}>Reply</Text>
-                </Pressable>
-              </View>
             </View>
-            {selected && (
-              <ScrollView contentContainerStyle={styles.detailPad}>
-                <Text style={styles.detailTitle}>{selected.subject}</Text>
-                <Text style={styles.meta}>
-                  From: {selected.fromName} ({selected.fromEmail})
-                </Text>
-                <Text style={styles.meta}>Account: {selected.accountEmail}</Text>
 
-                {selected.extractedEvents.map((ev, idx) => (
-                  <View key={idx} style={styles.eventBox}>
-                    <Text style={styles.cardSubject}>{ev.displayLabel}</Text>
-                    <View style={[styles.rowCenter, { marginTop: 8 }]}>
-                      {ev.meetingUrl && (
-                        <Pressable
-                          style={[styles.secondaryBtn, { marginRight: 8 }]}
-                          onPress={() => void Linking.openURL(ev.meetingUrl!)}
-                        >
-                          <Text style={styles.secondaryBtnText}>Join</Text>
-                        </Pressable>
-                      )}
+            {pendingReminders.length === 0 ? (
+              <Text style={styles.emptyText}>
+                No open reminders. Save one from an email or add it above.
+              </Text>
+            ) : (
+              pendingReminders.map((rem) => (
+                <View key={rem.id} style={styles.card}>
+                  <View style={styles.rowBetweenTop}>
+                    <Pressable
+                      onPress={() => void handleToggleReminder(rem.id, true)}
+                      style={{ marginTop: 2, marginRight: 10 }}
+                    >
+                      <Feather name="circle" size={18} color={c.muted} />
+                    </Pressable>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardSubject}>{rem.title}</Text>
+                      <Text style={styles.meta}>
+                        {formatFullTimestamp(rem.dueAt)}
+                        {rem.accountEmail ? ` · ${rem.accountEmail}` : ''}
+                      </Text>
+                      <View style={[styles.rowCenter, { marginTop: 10, gap: 8, flexWrap: 'wrap' }]}>
+                        {rem.meetingUrl && (
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => void Linking.openURL(rem.meetingUrl!)}
+                          >
+                            <Text style={styles.secondaryBtnText}>Join</Text>
+                          </Pressable>
+                        )}
+                        {rem.calendarUrl && (
+                          <Pressable
+                            style={styles.secondaryBtn}
+                            onPress={() => void Linking.openURL(rem.calendarUrl!)}
+                          >
+                            <Text style={styles.secondaryBtnText}>Calendar</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    </View>
+                    <Pressable
+                      onPress={() => void handleDeleteReminder(rem.id)}
+                      hitSlop={8}
+                    >
+                      <Feather name="trash-2" size={16} color={c.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))
+            )}
+
+            {completedReminders.length > 0 && (
+              <View style={{ gap: 8, marginTop: 8 }}>
+                <Text style={styles.sectionLabel}>
+                  Completed ({completedReminders.length})
+                </Text>
+                {completedReminders.map((rem) => (
+                  <View key={rem.id} style={[styles.card, { opacity: 0.6 }]}>
+                    <View style={styles.rowBetween}>
                       <Pressable
-                        style={styles.primaryBtn}
-                        onPress={() => void Linking.openURL(ev.calendarUrl)}
+                        style={[styles.rowCenter, { flex: 1, gap: 8 }]}
+                        onPress={() => void handleToggleReminder(rem.id, false)}
                       >
-                        <Text style={styles.primaryBtnText}>Add to Calendar</Text>
+                        <Feather name="check-circle" size={16} color={c.ink} />
+                        <Text
+                          style={[
+                            styles.cardSubject,
+                            { textDecorationLine: 'line-through', marginTop: 0, flex: 1 },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {rem.title}
+                        </Text>
+                      </Pressable>
+                      <Pressable onPress={() => void handleDeleteReminder(rem.id)} hitSlop={8}>
+                        <Feather name="trash-2" size={15} color={c.muted} />
                       </Pressable>
                     </View>
                   </View>
                 ))}
+              </View>
+            )}
+          </ScrollView>
+        ) : (
+          <View style={{ flex: 1 }}>
+            {/* Current Stream Header + Account Filter Pill */}
+            <View style={styles.listHeader}>
+              <View style={styles.rowCenter}>
+                <Text style={styles.viewTitle}>{VIEW_TITLES[activeView]}</Text>
+                {selectedAccount && (
+                  <Pressable
+                    onPress={() => setSelectedAccountId('')}
+                    style={styles.filterPill}
+                  >
+                    <Text style={styles.filterPillText}>{selectedAccount.label} ×</Text>
+                  </Pressable>
+                )}
+              </View>
+              <Text style={styles.metaCount}>{visibleThreads.length}</Text>
+            </View>
 
+            {loadingView ? (
+              <View style={styles.emptyWrap}>
+                <ActivityIndicator color={c.ink} />
+              </View>
+            ) : (
+              <FlatList
+                data={visibleThreads}
+                keyExtractor={(item) => item.id}
+                refreshControl={
+                  <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink} />
+                }
+                contentContainerStyle={
+                  visibleThreads.length === 0 ? { flexGrow: 1 } : styles.threadListPad
+                }
+                ListEmptyComponent={
+                  <View style={styles.emptyWrap}>
+                    <Feather name="inbox" size={24} color={c.muted} />
+                    <Text style={[styles.emptyTitle, { marginTop: 10, fontSize: 14 }]}>
+                      No emails here
+                    </Text>
+                    <Text style={[styles.emptyDesc, { textAlign: 'center', maxWidth: 240 }]}>
+                      Nothing matches this view or filter right now.
+                    </Text>
+                  </View>
+                }
+                renderItem={({ item }) => (
+                  <Pressable style={styles.threadRow} onPress={() => void openThread(item)}>
+                    <View style={styles.rowBetween}>
+                      <View style={[styles.rowCenter, { flex: 1, gap: 6 }]}>
+                        {item.isUnread && <View style={styles.unreadDot} />}
+                        <Text
+                          style={[
+                            styles.sender,
+                            item.isUnread && { color: c.ink, fontWeight: '600' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.fromName || item.fromEmail}
+                        </Text>
+                      </View>
+                      <Text style={styles.timeText}>
+                        {formatRelativeTime(item.lastMessageAt)}
+                      </Text>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.cardSubject,
+                        item.isUnread && { fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.subject}
+                    </Text>
+
+                    <Text style={styles.snippet} numberOfLines={1}>
+                      {item.snippet}
+                    </Text>
+
+                    <View style={styles.threadFooter}>
+                      <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap', flex: 1 }]}>
+                        {item.priorityTier === 'P1' && (
+                          <Text style={styles.impBadge}>Important</Text>
+                        )}
+                        {item.category !== 'GENERAL' && (
+                          <Text style={styles.catBadge}>{categoryLabel(item.category)}</Text>
+                        )}
+                        <Text style={styles.metaInline}>{item.accountLabel}</Text>
+                        {item.hasAttachments ? (
+                          <Feather name="paperclip" size={11} color={c.muted} />
+                        ) : null}
+                        {item.extractedEvents?.length > 0 ? (
+                          <Feather name="calendar" size={11} color={c.muted} />
+                        ) : null}
+                      </View>
+
+                      <View style={[styles.rowCenter, { gap: 12 }]}>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() =>
+                            void handleAction(item.id, item.isStarred ? 'unstar' : 'star')
+                          }
+                        >
+                          <Feather
+                            name="star"
+                            size={15}
+                            color={item.isStarred ? c.ink : c.muted}
+                          />
+                        </Pressable>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() =>
+                            void handleAction(
+                              item.id,
+                              item.isArchived ? 'unarchive' : 'archive'
+                            )
+                          }
+                        >
+                          <Feather name="archive" size={15} color={c.muted} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  </Pressable>
+                )}
+              />
+            )}
+          </View>
+        )}
+
+        {/* Slide-out Sidebar Drawer (matches laptop sidebar) */}
+        {drawerOpen && (
+          <View style={styles.drawerBackdrop}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={closeDrawer} />
+            <Animated.View
+              style={[styles.drawerPanel, { transform: [{ translateX: drawerAnim }] }]}
+            >
+              <SafeAreaView style={{ flex: 1 }}>
+                <View style={styles.drawerBrandRow}>
+                  <View style={[styles.rowCenter, { gap: 8 }]}>
+                    <Feather name="mail" size={16} color={c.ink} />
+                    <Text style={styles.brand}>MailPulse</Text>
+                  </View>
+                  <Pressable onPress={closeDrawer} hitSlop={8}>
+                    <Feather name="x" size={18} color={c.muted} />
+                  </Pressable>
+                </View>
+
+                <View style={{ padding: 12 }}>
+                  <Pressable
+                    style={styles.primaryBtnFull}
+                    onPress={() => openCompose()}
+                    disabled={accounts.length === 0}
+                  >
+                    <View style={[styles.rowCenter, { justifyContent: 'center', gap: 8 }]}>
+                      <Feather name="edit" size={14} color={c.accentText} />
+                      <Text style={styles.primaryBtnText}>Compose</Text>
+                    </View>
+                  </Pressable>
+                </View>
+
+                <ScrollView style={{ flex: 1, paddingHorizontal: 8 }}>
+                  {NAV_ITEMS.map((item) => {
+                    const active = activeView === item.id;
+                    const badge = counts[item.id];
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => void switchView(item.id)}
+                        style={[styles.drawerItem, active && styles.drawerItemActive]}
+                      >
+                        <Feather
+                          name={item.icon}
+                          size={16}
+                          color={active ? c.ink : c.muted}
+                        />
+                        <Text
+                          style={[
+                            styles.drawerItemText,
+                            active && { color: c.ink, fontWeight: '600' },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                        {badge !== undefined && (
+                          <Text style={styles.drawerBadge}>{badge}</Text>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+
+                  <View style={styles.drawerSectionHeader}>
+                    <Text style={styles.sectionLabel}>Accounts</Text>
+                    <Pressable
+                      onPress={() => {
+                        closeDrawer();
+                        setAccountsOpen(true);
+                      }}
+                    >
+                      <Text style={styles.sectionLink}>Manage</Text>
+                    </Pressable>
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      setSelectedAccountId('');
+                      closeDrawer();
+                    }}
+                    style={[
+                      styles.drawerItem,
+                      selectedAccountId === '' && styles.drawerItemActive,
+                    ]}
+                  >
+                    <View style={styles.accountDot} />
+                    <Text
+                      style={[
+                        styles.drawerItemText,
+                        selectedAccountId === '' && { color: c.ink, fontWeight: '600' },
+                      ]}
+                    >
+                      All Accounts
+                    </Text>
+                  </Pressable>
+
+                  {accounts.map((acc) => {
+                    const active = selectedAccountId === acc.id;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => {
+                          setSelectedAccountId(active ? '' : acc.id);
+                          closeDrawer();
+                        }}
+                        style={[styles.drawerItem, active && styles.drawerItemActive]}
+                      >
+                        <View style={[styles.accountDot, { backgroundColor: c.muted }]} />
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.drawerItemText,
+                              active && { color: c.ink, fontWeight: '600' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {acc.label}
+                          </Text>
+                          <Text style={styles.accountEmailSub} numberOfLines={1}>
+                            {acc.email}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.drawerFooter}>
+                  <Pressable
+                    style={styles.drawerItem}
+                    onPress={() => {
+                      closeDrawer();
+                      setRulesOpen(true);
+                    }}
+                  >
+                    <Feather name="sliders" size={16} color={c.muted} />
+                    <Text style={styles.drawerItemText}>Priority Rules</Text>
+                  </Pressable>
+                  <Pressable style={styles.drawerItem} onPress={handleLock}>
+                    <Feather name="log-out" size={16} color={c.muted} />
+                    <Text style={styles.drawerItemText}>Lock App</Text>
+                  </Pressable>
+                </View>
+              </SafeAreaView>
+            </Animated.View>
+          </View>
+        )}
+
+        {/* Reading Pane Modal (full parity with web toolbar + quick reply) */}
+        <Modal
+          visible={Boolean(selected)}
+          animationType="slide"
+          onRequestClose={() => setSelected(null)}
+        >
+          <SafeAreaView style={styles.root}>
+            <View style={styles.header}>
+              <Pressable
+                onPress={() => setSelected(null)}
+                style={[styles.rowCenter, { gap: 4 }]}
+              >
+                <Feather name="arrow-left" size={18} color={c.ink} />
+                <Text style={{ color: c.ink, fontSize: 13, fontWeight: '500' }}>Back</Text>
+              </Pressable>
+
+              {selected && (
+                <View style={[styles.rowCenter, { gap: 12 }]}>
+                  <Pressable
+                    hitSlop={6}
+                    onPress={() =>
+                      void handleAction(
+                        selected.id,
+                        selected.isArchived ? 'unarchive' : 'archive'
+                      )
+                    }
+                  >
+                    <Feather name="archive" size={17} color={c.muted} />
+                  </Pressable>
+                  <Pressable
+                    hitSlop={6}
+                    onPress={() =>
+                      void handleAction(
+                        selected.id,
+                        selected.isStarred ? 'unstar' : 'star'
+                      )
+                    }
+                  >
+                    <Feather
+                      name="star"
+                      size={17}
+                      color={selected.isStarred ? c.ink : c.muted}
+                    />
+                  </Pressable>
+                  <Pressable
+                    hitSlop={6}
+                    onPress={() =>
+                      void handleAction(
+                        selected.id,
+                        selected.isUnread ? 'read' : 'unread'
+                      )
+                    }
+                  >
+                    <Feather
+                      name={selected.isUnread ? 'mail' : 'check-square'}
+                      size={17}
+                      color={c.muted}
+                    />
+                  </Pressable>
+                  <Pressable hitSlop={6} onPress={() => setSnoozeOpen(true)}>
+                    <Feather name="clock" size={17} color={c.muted} />
+                  </Pressable>
+                  <Pressable
+                    hitSlop={6}
+                    onPress={() => void handleAction(selected.id, 'trash')}
+                  >
+                    <Feather name="trash-2" size={17} color={c.muted} />
+                  </Pressable>
+                </View>
+              )}
+            </View>
+
+            {selected && (
+              <ScrollView contentContainerStyle={styles.detailPad}>
+                <View style={[styles.rowCenter, { gap: 8, flexWrap: 'wrap' }]}>
+                  {selected.priorityTier === 'P1' && (
+                    <Text style={styles.impBadge}>Important</Text>
+                  )}
+                  {selected.category !== 'GENERAL' && (
+                    <Text style={styles.catBadge}>{categoryLabel(selected.category)}</Text>
+                  )}
+                  <Text style={styles.metaInline}>{selected.accountEmail}</Text>
+                </View>
+
+                <Text style={styles.detailTitle}>{selected.subject}</Text>
+
+                {selected.priorityReasons && selected.priorityReasons.length > 0 && (
+                  <Text style={styles.meta}>
+                    {selected.priorityReasons.join(' · ')}
+                  </Text>
+                )}
+
+                {/* Reply / Forward row */}
+                <View style={[styles.rowCenter, { gap: 8 }]}>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() =>
+                      openCompose({
+                        accountId: selected.accountId,
+                        to: selected.fromEmail,
+                        subject: selected.subject.startsWith('Re:')
+                          ? selected.subject
+                          : `Re: ${selected.subject}`,
+                        threadId: selected.gmailThreadId,
+                      })
+                    }
+                  >
+                    <View style={[styles.rowCenter, { gap: 6 }]}>
+                      <Feather name="corner-up-left" size={13} color={c.ink} />
+                      <Text style={styles.secondaryBtnText}>Reply</Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() =>
+                      openCompose({
+                        accountId: selected.accountId,
+                        to: '',
+                        subject: `Fwd: ${selected.subject}`,
+                        body: `\n\n--- Forwarded message ---\nFrom: ${selected.fromName} <${selected.fromEmail}>\nSubject: ${selected.subject}\n\n${selectedMessages[0]?.bodyText || selected.snippet}`,
+                      })
+                    }
+                  >
+                    <View style={[styles.rowCenter, { gap: 6 }]}>
+                      <Feather name="corner-up-right" size={13} color={c.ink} />
+                      <Text style={styles.secondaryBtnText}>Forward</Text>
+                    </View>
+                  </Pressable>
+                </View>
+
+                {/* Detected Dates & Meetings */}
+                {selected.extractedEvents?.length > 0 && (
+                  <View style={styles.card}>
+                    <View style={[styles.rowCenter, { gap: 6, marginBottom: 8 }]}>
+                      <Feather name="calendar" size={13} color={c.muted} />
+                      <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
+                        Dates found in this email
+                      </Text>
+                    </View>
+                    <View style={{ gap: 8 }}>
+                      {selected.extractedEvents.map((ev, idx) => (
+                        <View key={idx} style={styles.eventInner}>
+                          <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
+                            {ev.displayLabel}
+                          </Text>
+                          <View style={[styles.rowCenter, { gap: 8, marginTop: 8, flexWrap: 'wrap' }]}>
+                            {ev.meetingUrl && (
+                              <Pressable
+                                style={styles.secondaryBtn}
+                                onPress={() => void Linking.openURL(ev.meetingUrl!)}
+                              >
+                                <Text style={styles.secondaryBtnText}>Join</Text>
+                              </Pressable>
+                            )}
+                            <Pressable
+                              style={styles.secondaryBtn}
+                              onPress={() => void handleSaveEventReminder(selected, ev)}
+                            >
+                              <Text style={styles.secondaryBtnText}>Remind</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.primaryBtn}
+                              onPress={() => void Linking.openURL(ev.calendarUrl)}
+                            >
+                              <Text style={styles.primaryBtnText}>Add to Calendar</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                {/* Messages */}
+                {loadingBody ? (
+                  <View style={[styles.card, { alignItems: 'center', paddingVertical: 24 }]}>
+                    <ActivityIndicator color={c.ink} />
+                    <Text style={[styles.meta, { marginTop: 8 }]}>Loading full email…</Text>
+                  </View>
+                ) : (
+                  selectedMessages.map((msg) => (
+                    <View key={msg.id} style={styles.card}>
+                      <View style={styles.msgHeader}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: c.ink, fontSize: 13, fontWeight: '600' }}>
+                            {msg.fromName}
+                          </Text>
+                          <Text style={styles.meta} numberOfLines={1}>
+                            {msg.fromEmail}
+                          </Text>
+                        </View>
+                        <Text style={styles.timeText}>{formatRelativeTime(msg.date)}</Text>
+                      </View>
+                      <Text style={styles.bodyText}>{msg.bodyText}</Text>
+
+                      {msg.attachments?.length > 0 && (
+                        <View style={styles.attSection}>
+                          <Text style={styles.meta}>
+                            Attachments ({msg.attachments.length})
+                          </Text>
+                          <View style={{ gap: 6, marginTop: 6 }}>
+                            {msg.attachments.map((att) => (
+                              <Pressable
+                                key={att.id}
+                                style={styles.attRow}
+                                onPress={() =>
+                                  void Linking.openURL(
+                                    `${API_BASE_URL}/api/threads/${encodeURIComponent(
+                                      selected.id
+                                    )}/attachments/${encodeURIComponent(
+                                      att.id
+                                    )}?messageId=${encodeURIComponent(
+                                      att.messageId || msg.gmailMessageId
+                                    )}&filename=${encodeURIComponent(
+                                      att.filename
+                                    )}&mimeType=${encodeURIComponent(att.mimeType)}`
+                                  )
+                                }
+                              >
+                                <Feather name="paperclip" size={13} color={c.ink} />
+                                <Text
+                                  style={{ color: c.ink, fontSize: 12, flex: 1 }}
+                                  numberOfLines={1}
+                                >
+                                  {att.filename}
+                                </Text>
+                                <Text style={styles.meta}>{formatBytes(att.sizeBytes)}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  ))
+                )}
+
+                {/* Quick Reply Box */}
                 <View style={styles.card}>
-                  <Text style={styles.bodyText}>{selected.bodyText || selected.snippet}</Text>
+                  <Text style={styles.meta}>Reply from {selected.accountEmail}</Text>
+                  <TextInput
+                    value={quickReply}
+                    onChangeText={setQuickReply}
+                    placeholder="Write a reply…"
+                    placeholderTextColor={c.muted}
+                    multiline
+                    style={[
+                      styles.input,
+                      { height: 84, marginTop: 8, textAlignVertical: 'top' },
+                    ]}
+                  />
+                  <View style={[styles.rowBetween, { marginTop: 8 }]}>
+                    <Pressable
+                      onPress={() =>
+                        openCompose({
+                          accountId: selected.accountId,
+                          to: selected.fromEmail,
+                          subject: selected.subject.startsWith('Re:')
+                            ? selected.subject
+                            : `Re: ${selected.subject}`,
+                          body: quickReply,
+                          threadId: selected.gmailThreadId,
+                        })
+                      }
+                    >
+                      <Text style={{ color: c.muted, fontSize: 12 }}>Full editor</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={!quickReply.trim() || sending}
+                      onPress={() => void handleQuickReply()}
+                      style={[
+                        styles.primaryBtn,
+                        (!quickReply.trim() || sending) && { opacity: 0.4 },
+                      ]}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {sending ? 'Sending…' : 'Send'}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               </ScrollView>
             )}
           </SafeAreaView>
         </Modal>
 
-        <Modal visible={composeOpen} animationType="slide" onRequestClose={() => setComposeOpen(false)}>
+        {/* Snooze Sheet Modal */}
+        <Modal
+          visible={snoozeOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSnoozeOpen(false)}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setSnoozeOpen(false)}>
+            <View style={styles.sheetCard}>
+              <Text style={[styles.cardSubject, { marginBottom: 8 }]}>Snooze email</Text>
+              {[
+                { label: 'Later today', sub: '3h', hrs: 3 },
+                { label: 'Tomorrow', sub: '1d', hrs: 24 },
+                { label: 'In 3 days', sub: '3d', hrs: 72 },
+                { label: 'Next week', sub: '7d', hrs: 168 },
+              ].map((opt) => (
+                <Pressable
+                  key={opt.hrs}
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    setSnoozeOpen(false);
+                    if (selected) {
+                      const until = new Date(Date.now() + opt.hrs * 3600_000).toISOString();
+                      void handleAction(selected.id, 'snooze', until);
+                    }
+                  }}
+                >
+                  <Text style={{ color: c.ink, fontSize: 14 }}>{opt.label}</Text>
+                  <Text style={styles.meta}>{opt.sub}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Modal>
+
+        {/* Compose / Reply / Forward Modal */}
+        <Modal
+          visible={composeOpen}
+          animationType="slide"
+          onRequestClose={() => setComposeOpen(false)}
+        >
           <SafeAreaView style={styles.root}>
             <View style={styles.header}>
               <Pressable onPress={() => setComposeOpen(false)}>
-                <Text style={{ color: colors.muted }}>Cancel</Text>
+                <Text style={{ color: c.muted, fontSize: 13 }}>Cancel</Text>
               </Pressable>
-              <Text style={styles.brand}>New Email</Text>
-              <Pressable style={styles.primaryBtn} onPress={() => void handleSend()}>
-                <Text style={styles.primaryBtnText}>Send</Text>
+              <Text style={styles.brand}>{replyThreadId ? 'Reply' : 'New Message'}</Text>
+              <Pressable
+                style={[styles.primaryBtn, sending && { opacity: 0.4 }]}
+                disabled={sending}
+                onPress={() => void handleSend()}
+              >
+                <Text style={styles.primaryBtnText}>{sending ? 'Sending…' : 'Send'}</Text>
               </Pressable>
             </View>
+
             <ScrollView contentContainerStyle={styles.detailPad}>
+              <Text style={styles.sectionLabel}>From Account</Text>
+              <View style={styles.chipRow}>
+                {accounts.map((acc) => {
+                  const active = (fromAccountId || accounts[0]?.id) === acc.id;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => setFromAccountId(acc.id)}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {acc.label} ({acc.email.split('@')[0]})
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
               <TextInput
                 placeholder="To"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={c.muted}
                 value={to}
                 onChangeText={setTo}
                 style={styles.input}
                 autoCapitalize="none"
+                keyboardType="email-address"
+              />
+              <TextInput
+                placeholder="Cc (optional)"
+                placeholderTextColor={c.muted}
+                value={cc}
+                onChangeText={setCc}
+                style={styles.input}
+                autoCapitalize="none"
+                keyboardType="email-address"
               />
               <TextInput
                 placeholder="Subject"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={c.muted}
                 value={subject}
                 onChangeText={setSubject}
                 style={styles.input}
               />
               <TextInput
-                placeholder="Write message…"
-                placeholderTextColor={colors.muted}
+                placeholder="Write your email…"
+                placeholderTextColor={c.muted}
                 value={body}
                 onChangeText={setBody}
                 multiline
@@ -334,104 +1483,479 @@ export default function App() {
             </ScrollView>
           </SafeAreaView>
         </Modal>
+
+        {/* Priority Rules Modal */}
+        <Modal
+          visible={rulesOpen}
+          animationType="slide"
+          onRequestClose={() => setRulesOpen(false)}
+        >
+          <SafeAreaView style={styles.root}>
+            <View style={styles.header}>
+              <Text style={styles.brand}>Priority Rules</Text>
+              <Pressable onPress={() => setRulesOpen(false)} hitSlop={8}>
+                <Feather name="x" size={18} color={c.ink} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.detailPad}>
+              <View style={styles.card}>
+                <Text style={[styles.cardSubject, { marginBottom: 8 }]}>Add a rule</Text>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      ['vip_sender', 'VIP email'],
+                      ['vip_domain', 'VIP domain'],
+                      ['keyword', 'Keywords'],
+                    ] as [RuleType, string][]
+                  ).map(([val, lbl]) => (
+                    <Pressable
+                      key={val}
+                      onPress={() => setRuleType(val)}
+                      style={[styles.chip, ruleType === val && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, ruleType === val && styles.chipTextActive]}>
+                        {lbl}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <View style={[styles.chipRow, { marginTop: 8 }]}>
+                  {CATEGORIES.map((cat) => (
+                    <Pressable
+                      key={cat}
+                      onPress={() => setRuleCategory(cat)}
+                      style={[styles.chip, ruleCategory === cat && styles.chipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          ruleCategory === cat && styles.chipTextActive,
+                        ]}
+                      >
+                        {categoryLabel(cat)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <TextInput
+                  placeholder="Rule name (e.g. My Manager)"
+                  placeholderTextColor={c.muted}
+                  value={ruleLabel}
+                  onChangeText={setRuleLabel}
+                  style={[styles.input, { marginTop: 10 }]}
+                />
+                <View style={[styles.rowCenter, { gap: 8, marginTop: 8 }]}>
+                  <TextInput
+                    placeholder={
+                      ruleType === 'vip_sender'
+                        ? 'name@company.com'
+                        : ruleType === 'vip_domain'
+                          ? 'company.com'
+                          : 'interview|offer|urgent'
+                    }
+                    placeholderTextColor={c.muted}
+                    value={rulePattern}
+                    onChangeText={setRulePattern}
+                    autoCapitalize="none"
+                    style={[styles.input, { flex: 1 }]}
+                  />
+                  <TextInput
+                    placeholder="+35"
+                    placeholderTextColor={c.muted}
+                    value={ruleWeight}
+                    onChangeText={setRuleWeight}
+                    keyboardType="numeric"
+                    style={[styles.input, { width: 64, textAlign: 'center' }]}
+                  />
+                </View>
+                <Pressable
+                  style={[styles.primaryBtnFull, { marginTop: 10 }]}
+                  onPress={() => void handleAddRule()}
+                >
+                  <Text style={styles.primaryBtnText}>Save Rule</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.sectionLabel}>Active Rules ({rules.length})</Text>
+              {rules.map((rule) => (
+                <View key={rule.id} style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap' }]}>
+                        <Text style={{ color: c.ink, fontSize: 13, fontWeight: '600' }}>
+                          {rule.label}
+                        </Text>
+                        <Text style={styles.catBadge}>{categoryLabel(rule.category)}</Text>
+                        <Text style={styles.meta}>
+                          {rule.weight >= 0 ? `+${rule.weight}` : rule.weight}
+                        </Text>
+                      </View>
+                      <Text style={styles.meta} numberOfLines={2}>
+                        {rule.pattern}
+                      </Text>
+                    </View>
+                    <Pressable onPress={() => void handleDeleteRule(rule.id)} hitSlop={8}>
+                      <Feather name="trash-2" size={16} color={c.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+
+        {/* Accounts Modal */}
+        <Modal
+          visible={accountsOpen}
+          animationType="slide"
+          onRequestClose={() => setAccountsOpen(false)}
+        >
+          <SafeAreaView style={styles.root}>
+            <View style={styles.header}>
+              <Text style={styles.brand}>Gmail Accounts</Text>
+              <Pressable onPress={() => setAccountsOpen(false)} hitSlop={8}>
+                <Feather name="x" size={18} color={c.ink} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.detailPad}>
+              {accounts.map((acc) => (
+                <View key={acc.id} style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: c.ink, fontSize: 14, fontWeight: '600' }}>
+                        {acc.label}
+                      </Text>
+                      <Text style={styles.meta}>
+                        {acc.email}
+                        {acc.lastSyncedAt
+                          ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}`
+                          : ''}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => void handleDisconnectAccount(acc.id)}
+                      hitSlop={8}
+                    >
+                      <Feather name="trash-2" size={16} color={c.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+
+              <Pressable
+                style={styles.primaryBtnFull}
+                onPress={() => void Linking.openURL(API_BASE_URL)}
+              >
+                <Text style={styles.primaryBtnText}>Add Gmail Account on Web Portal</Text>
+              </Pressable>
+              <Text style={styles.meta}>
+                New Gmail accounts are linked via Google OAuth on {API_BASE_URL} and appear here automatically on refresh.
+              </Text>
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+
+        {/* Toast Notification */}
+        {toast && (
+          <View style={styles.toast}>
+            <Text style={styles.toastText}>{toast}</Text>
+          </View>
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.canvas },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: colors.panel,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  brand: { color: colors.ink, fontSize: 16, fontWeight: '700' },
-  primaryBtn: {
-    backgroundColor: colors.accent,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  primaryBtnText: { color: colors.accentText, fontSize: 12, fontWeight: '600' },
-  secondaryBtn: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.panel,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  secondaryBtnText: { color: colors.ink, fontSize: 12 },
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  emptyCard: {
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    padding: 20,
-    width: '100%',
-  },
-  emptyTitle: { color: colors.ink, fontSize: 16, fontWeight: '600' },
-  emptyDesc: { color: colors.muted, fontSize: 13, lineHeight: 20, marginTop: 6 },
-  emptyText: { color: colors.muted, textAlign: 'center', marginTop: 40, fontSize: 13 },
-  listPad: { padding: 12, gap: 10 },
-  detailPad: { padding: 16, gap: 12 },
-  card: {
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 10,
-    padding: 14,
-  },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  rowCenter: { flexDirection: 'row', alignItems: 'center' },
-  sender: { color: colors.muted, fontSize: 12, maxWidth: 220 },
-  impBadge: {
-    backgroundColor: colors.ink,
-    color: colors.panel,
-    fontSize: 10,
-    fontWeight: '600',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  cardSubject: { color: colors.ink, fontSize: 14, fontWeight: '600', marginTop: 4 },
-  snippet: { color: colors.muted, fontSize: 12, marginTop: 3 },
-  meta: { color: colors.muted, fontSize: 11, marginTop: 6 },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 8 },
-  detailTitle: { color: colors.ink, fontSize: 18, fontWeight: '700' },
-  bodyText: { color: colors.ink, fontSize: 14, lineHeight: 22 },
-  eventBox: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.elevated,
-    borderRadius: 10,
-    padding: 12,
-  },
-  input: {
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 8,
-    color: colors.ink,
-    padding: 12,
-    fontSize: 14,
-  },
-  navBar: {
-    flexDirection: 'row',
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    backgroundColor: colors.panel,
-    paddingVertical: 12,
-  },
-  navBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  navLabel: { color: colors.muted, fontSize: 12 },
-});
+function makeStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.canvas },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: c.panel,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+    },
+    brand: { color: c.ink, fontSize: 15, fontWeight: '700' },
+    iconBtn: { padding: 6, marginHorizontal: 1 },
+    composeIconBtn: {
+      backgroundColor: c.accent,
+      width: 30,
+      height: 30,
+      borderRadius: 7,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginLeft: 6,
+    },
+    searchBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      backgroundColor: c.panel,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+    },
+    searchInput: { flex: 1, color: c.ink, fontSize: 14, paddingVertical: 2 },
+    listHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: c.panel,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+    },
+    subHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 4,
+    },
+    viewTitle: { color: c.ink, fontSize: 14, fontWeight: '700' },
+    metaCount: { color: c.muted, fontSize: 12 },
+    filterPill: {
+      marginLeft: 8,
+      backgroundColor: c.elevated,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    filterPillText: { color: c.ink, fontSize: 11, fontWeight: '500' },
+    primaryBtn: {
+      backgroundColor: c.accent,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 7,
+    },
+    primaryBtnFull: {
+      backgroundColor: c.accent,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    primaryBtnText: { color: c.accentText, fontSize: 13, fontWeight: '600' },
+    secondaryBtn: {
+      borderWidth: 1,
+      borderColor: c.line,
+      backgroundColor: c.panel,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 7,
+      alignSelf: 'flex-start',
+    },
+    secondaryBtnText: { color: c.ink, fontSize: 12, fontWeight: '500' },
+    emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+    emptyCard: {
+      backgroundColor: c.panel,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 12,
+      padding: 20,
+      width: '100%',
+    },
+    emptyTitle: { color: c.ink, fontSize: 16, fontWeight: '600' },
+    emptyDesc: { color: c.muted, fontSize: 13, lineHeight: 20, marginTop: 6 },
+    emptyText: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 13 },
+    listPad: { padding: 12, gap: 10 },
+    threadListPad: { paddingBottom: 24 },
+    detailPad: { padding: 14, gap: 12, paddingBottom: 32 },
+    card: {
+      backgroundColor: c.panel,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 10,
+      padding: 13,
+    },
+    threadRow: {
+      backgroundColor: c.panel,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    threadFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 8,
+    },
+    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    rowBetweenTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+    rowCenter: { flexDirection: 'row', alignItems: 'center' },
+    unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.ink },
+    sender: { color: c.muted, fontSize: 13, flex: 1 },
+    timeText: { color: c.muted, fontSize: 11, marginLeft: 8 },
+    impBadge: {
+      backgroundColor: c.ink,
+      color: c.panel,
+      fontSize: 10,
+      fontWeight: '600',
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
+      overflow: 'hidden',
+    },
+    catBadge: {
+      backgroundColor: c.elevated,
+      color: c.ink,
+      borderWidth: 1,
+      borderColor: c.line,
+      fontSize: 10,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 4,
+      overflow: 'hidden',
+    },
+    cardSubject: { color: c.ink, fontSize: 14, fontWeight: '500', marginTop: 4 },
+    snippet: { color: c.muted, fontSize: 12, marginTop: 2 },
+    meta: { color: c.muted, fontSize: 11, marginTop: 2 },
+    metaInline: { color: c.muted, fontSize: 11 },
+    sectionLabel: { color: c.muted, fontSize: 11, fontWeight: '600' },
+    sectionLink: { color: c.ink, fontSize: 11, fontWeight: '600' },
+    detailTitle: { color: c.ink, fontSize: 18, fontWeight: '700', lineHeight: 24 },
+    bodyText: { color: c.ink, fontSize: 14, lineHeight: 22, marginTop: 10 },
+    msgHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+      paddingBottom: 8,
+    },
+    eventInner: {
+      backgroundColor: c.elevated,
+      borderRadius: 8,
+      padding: 10,
+    },
+    attSection: {
+      borderTopWidth: 1,
+      borderTopColor: c.line,
+      marginTop: 12,
+      paddingTop: 10,
+    },
+    attRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: c.elevated,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 7,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    input: {
+      backgroundColor: c.canvas,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 8,
+      color: c.ink,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 14,
+    },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    chip: {
+      borderWidth: 1,
+      borderColor: c.line,
+      backgroundColor: c.canvas,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    chipActive: { backgroundColor: c.accent, borderColor: c.accent },
+    chipText: { color: c.muted, fontSize: 11, fontWeight: '500' },
+    chipTextActive: { color: c.accentText },
+    drawerBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: c.overlay,
+      zIndex: 50,
+    },
+    drawerPanel: {
+      width: 280,
+      height: '100%',
+      backgroundColor: c.panel,
+      borderRightWidth: 1,
+      borderRightColor: c.line,
+    },
+    drawerBrandRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+    },
+    drawerItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 8,
+      marginVertical: 1,
+    },
+    drawerItemActive: { backgroundColor: c.elevated },
+    drawerItemText: { color: c.muted, fontSize: 13, flex: 1 },
+    drawerBadge: { color: c.muted, fontSize: 11 },
+    drawerSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
+      paddingTop: 18,
+      paddingBottom: 6,
+    },
+    accountDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink },
+    accountEmailSub: { color: c.muted, fontSize: 11 },
+    drawerFooter: {
+      borderTopWidth: 1,
+      borderTopColor: c.line,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: c.overlay,
+      justifyContent: 'flex-end',
+    },
+    sheetCard: {
+      backgroundColor: c.panel,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      padding: 18,
+      borderTopWidth: 1,
+      borderColor: c.line,
+    },
+    sheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 13,
+      borderBottomWidth: 1,
+      borderBottomColor: c.line,
+    },
+    toast: {
+      position: 'absolute',
+      bottom: 20,
+      alignSelf: 'center',
+      backgroundColor: c.ink,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    toastText: { color: c.panel, fontSize: 12, fontWeight: '500' },
+  });
+}

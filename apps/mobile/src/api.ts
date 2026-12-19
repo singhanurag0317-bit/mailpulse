@@ -1,10 +1,50 @@
 export type PriorityTier = 'P1' | 'P2' | 'NORMAL';
 
+export type MailboxView =
+  | 'priority'
+  | 'unified'
+  | 'jobs'
+  | 'work'
+  | 'starred'
+  | 'snoozed'
+  | 'archived';
+
+export type RuleType = 'vip_sender' | 'vip_domain' | 'keyword';
+
+export type EmailCategory =
+  | 'INTERVIEW'
+  | 'JOB'
+  | 'WORK'
+  | 'CLIENT'
+  | 'FINANCE'
+  | 'SECURITY'
+  | 'GENERAL';
+
+export type ThreadAction =
+  | 'archive'
+  | 'unarchive'
+  | 'trash'
+  | 'star'
+  | 'unstar'
+  | 'read'
+  | 'unread'
+  | 'snooze'
+  | 'unsnooze';
+
 export interface MobileAccount {
   id: string;
   email: string;
   label: string;
   lastSyncedAt: string | null;
+  syncStatus?: 'ok' | 'syncing' | 'error';
+}
+
+export interface MobileAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  messageId?: string;
 }
 
 export interface MobileEvent {
@@ -13,6 +53,19 @@ export interface MobileEvent {
   displayLabel: string;
   meetingUrl?: string;
   calendarUrl: string;
+  sourceText?: string;
+}
+
+export interface MobileMessage {
+  id: string;
+  gmailMessageId: string;
+  fromName: string;
+  fromEmail: string;
+  to: string[];
+  subject: string;
+  date: string;
+  bodyText: string;
+  attachments: MobileAttachment[];
 }
 
 export interface MobileThread {
@@ -25,17 +78,27 @@ export interface MobileThread {
   snippet: string;
   fromName: string;
   fromEmail: string;
+  to?: string[];
   lastMessageAt: string;
   isUnread: boolean;
   isStarred: boolean;
+  isArchived?: boolean;
+  isTrashed?: boolean;
+  snoozedUntil?: string | null;
+  priorityScore?: number;
   priorityTier: PriorityTier;
   category: string;
+  priorityReasons?: string[];
+  hasAttachments?: boolean;
+  attachments?: MobileAttachment[];
   extractedEvents: MobileEvent[];
+  messages?: MobileMessage[];
   bodyText?: string;
 }
 
 export interface MobileReminder {
   id: string;
+  threadId?: string | null;
   title: string;
   dueAt: string;
   accountEmail?: string;
@@ -44,13 +107,28 @@ export interface MobileReminder {
   completed: boolean;
 }
 
-const API_URL = (
+export interface MobileRule {
+  id: string;
+  type: RuleType;
+  pattern: string;
+  label: string;
+  category: EmailCategory;
+  weight: number;
+  enabled: boolean;
+}
+
+export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || 'https://mailpulse-omega.vercel.app'
 ).replace(/\/+$/, '');
+
 let runtimeAccessKey = process.env.EXPO_PUBLIC_ACCESS_KEY || '';
 
 export function setRuntimeAccessKey(key: string): void {
   runtimeAccessKey = key.trim();
+}
+
+export function getRuntimeAccessKey(): string {
+  return runtimeAccessKey;
 }
 
 function headers(): Record<string, string> {
@@ -61,77 +139,212 @@ function headers(): Record<string, string> {
 }
 
 export function isApiConfigured(): boolean {
-  return Boolean(API_URL && !API_URL.includes('your-mailpulse.vercel.app'));
+  return Boolean(API_BASE_URL && !API_BASE_URL.includes('your-mailpulse.vercel.app'));
 }
 
-export async function fetchDashboard(view: string): Promise<{
+export async function fetchDashboard(view: MailboxView): Promise<{
   connected: boolean;
   needsKey?: boolean;
   accounts: MobileAccount[];
   threads: MobileThread[];
   reminders: MobileReminder[];
+  rules: MobileRule[];
 }> {
   if (!isApiConfigured()) {
-    return { connected: false, accounts: [], threads: [], reminders: [] };
+    return { connected: false, accounts: [], threads: [], reminders: [], rules: [] };
   }
 
   try {
-    const [accRes, thrRes, remRes] = await Promise.all([
-      fetch(`${API_URL}/api/accounts`, { headers: headers() }),
-      fetch(`${API_URL}/api/threads?view=${encodeURIComponent(view)}`, { headers: headers() }),
-      fetch(`${API_URL}/api/reminders`, { headers: headers() }),
+    const [accRes, thrRes, remRes, ruleRes] = await Promise.all([
+      fetch(`${API_BASE_URL}/api/accounts`, { headers: headers() }),
+      fetch(`${API_BASE_URL}/api/threads?view=${encodeURIComponent(view)}`, {
+        headers: headers(),
+      }),
+      fetch(`${API_BASE_URL}/api/reminders`, { headers: headers() }),
+      fetch(`${API_BASE_URL}/api/rules`, { headers: headers() }),
     ]);
+
     if (accRes.status === 401 || thrRes.status === 401) {
-      return { connected: false, needsKey: true, accounts: [], threads: [], reminders: [] };
+      return {
+        connected: false,
+        needsKey: true,
+        accounts: [],
+        threads: [],
+        reminders: [],
+        rules: [],
+      };
     }
+
     if (!accRes.ok || !thrRes.ok) {
-      return { connected: false, accounts: [], threads: [], reminders: [] };
+      return { connected: false, accounts: [], threads: [], reminders: [], rules: [] };
     }
+
     const acc = await accRes.json();
     const thr = await thrRes.json();
     const rem = remRes.ok ? await remRes.json() : { reminders: [] };
+    const rul = ruleRes.ok ? await ruleRes.json() : { rules: [] };
+
     return {
       connected: thr.mode === 'live',
       accounts: acc.accounts || [],
       threads: thr.threads || [],
       reminders: rem.reminders || [],
+      rules: rul.rules || [],
     };
   } catch {
-    return { connected: false, accounts: [], threads: [], reminders: [] };
+    return { connected: false, accounts: [], threads: [], reminders: [], rules: [] };
   }
+}
+
+export async function fetchThreadsByView(view: MailboxView): Promise<MobileThread[]> {
+  if (!isApiConfigured()) return [];
+  const res = await fetch(`${API_BASE_URL}/api/threads?view=${encodeURIComponent(view)}`, {
+    headers: headers(),
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.threads || [];
+}
+
+export async function fetchThreadDetail(threadId: string): Promise<MobileThread | null> {
+  if (!isApiConfigured()) return null;
+  const res = await fetch(`${API_BASE_URL}/api/threads/${encodeURIComponent(threadId)}`, {
+    headers: headers(),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.thread || null;
 }
 
 export async function performThreadAction(
   threadId: string,
-  action: 'archive' | 'star' | 'unstar' | 'read' | 'snooze'
-): Promise<void> {
-  if (!isApiConfigured()) return;
-  await fetch(`${API_URL}/api/threads/${threadId}`, {
+  action: ThreadAction,
+  snoozedUntil?: string
+): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/threads/${encodeURIComponent(threadId)}`, {
     method: 'PATCH',
     headers: headers(),
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(snoozedUntil ? { action, snoozedUntil } : { action }),
   });
+  return res.ok;
+}
+
+export async function triggerSync(): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/sync`, {
+    method: 'POST',
+    headers: headers(),
+  });
+  return res.ok;
 }
 
 export async function sendMail(payload: {
   accountId: string;
   to: string;
+  cc?: string;
   subject: string;
   body: string;
   threadId?: string;
-}): Promise<boolean> {
-  if (!isApiConfigured()) return false;
-  const res = await fetch(`${API_URL}/api/send`, {
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isApiConfigured()) return { ok: false, error: 'Not configured' };
+  const res = await fetch(`${API_BASE_URL}/api/send`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify(payload),
   });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error || 'Failed to send' };
+}
+
+export async function createReminder(payload: {
+  threadId?: string | null;
+  accountEmail?: string;
+  title: string;
+  dueAt: string;
+  meetingUrl?: string;
+  calendarUrl?: string;
+}): Promise<MobileReminder | null> {
+  if (!isApiConfigured()) return null;
+  const res = await fetch(`${API_BASE_URL}/api/reminders`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.reminder || null;
+}
+
+export async function toggleReminder(id: string, completed: boolean): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/reminders`, {
+    method: 'PATCH',
+    headers: headers(),
+    body: JSON.stringify({ id, completed }),
+  });
   return res.ok;
+}
+
+export async function deleteReminder(id: string): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/reminders?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: headers(),
+  });
+  return res.ok;
+}
+
+export async function createRule(payload: Omit<MobileRule, 'id' | 'enabled'>): Promise<MobileRule | null> {
+  if (!isApiConfigured()) return null;
+  const res = await fetch(`${API_BASE_URL}/api/rules`, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ ...payload, enabled: true }),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.rule || null;
+}
+
+export async function deleteRule(id: string): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/rules?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: headers(),
+  });
+  return res.ok;
+}
+
+export async function disconnectAccount(id: string): Promise<boolean> {
+  if (!isApiConfigured()) return false;
+  const res = await fetch(`${API_BASE_URL}/api/accounts?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: headers(),
+  });
+  return res.ok;
+}
+
+export function buildGoogleCalendarUrl(title: string, dueDate: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const fmt = (d: Date) =>
+    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(
+      d.getUTCHours()
+    )}${pad(d.getUTCMinutes())}00Z`;
+  const end = new Date(dueDate.getTime() + 60 * 60_000);
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${fmt(dueDate)}/${fmt(end)}`,
+    details: 'Created from MailPulse Mobile',
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
 export async function registerPushToken(token: string): Promise<void> {
   if (!isApiConfigured()) return;
-  await fetch(`${API_URL}/api/push/register`, {
+  await fetch(`${API_BASE_URL}/api/push/register`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
