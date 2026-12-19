@@ -102,3 +102,15 @@ Next: verify staging with an explicitly authorized synthetic account; fix mislea
 - `npm run build`: production build passed.
 - `npm run test:smoke`: 2/2 passed against production Next.js locally with synthetic environment values. Checked anonymous rejection on 12 protected route/method pairs, demo accessibility, missing-key setup error, invalid and tampered sessions, cookie attributes, OAuth state mismatch and local cookie removal. No provider calls or database writes.
 - Attachment download membership and MIME behavior were source-reviewed and compiled, not exercised against an actual Gmail account. Live OAuth and mobile remain unverified.
+
+## Phase 1 / 5 groundwork — truthfully report sync outcomes
+
+- [x] First hardening PR merged: [PR #3](https://github.com/singhanurag0317-bit/mailpulse/pull/3), commit [6191531](https://github.com/singhanurag0317-bit/mailpulse/commit/619153144bc433d58ffa0b4fbd6b09e784da5b06); Vercel preview and CI passed, production deployment status successful. Before merge, browser confirmed the deployed six-message demo and four-message Next steps filter; public health reported live config and access-key requirement.
+- Sync engine waits for all started jobs in each eight-thread batch, continues other batches after individual thread failures, counts only confirmed metadata upserts, checks required database operations and preserves last successful sync time on incomplete sync.
+- API returns a structured summary (ok, failedAccounts, synced, failedThreads, results), HTTP 207 on partial failure, and redacts raw provider errors from sync-status messages. Web shows incomplete status instead of success. Mobile checks the result body instead of assuming every 2xx response means success. A successfully empty rule table now remains empty instead of implicitly reintroducing deleted defaults.
+- No new infrastructure, credentials, migrations, or mailbox tests. Push delivery remains best-effort; retries, locking, reconciliation and true Gmail history-based incremental sync are still pending. HTTP 207 reports partial failure in the body; cron monitors may still treat it as successful transport and should use explicit failure monitoring in a later module.
+- Added 4 synthetic tests covering success totals, partial and account-level failure, and waiting for sibling jobs after a rejection. Read the status before acting; do not claim successful provider-level integration purely from these tests.
+
+### Sync mentoring exercise
+
+Write a JavaScript function that fetches eight synthetic records concurrently. Make one reject, and another finish later. Compare Promise.all with Promise.allSettled, then explain why a database upsert confirmation—not initiating a request—is the right place to increment a success counter.

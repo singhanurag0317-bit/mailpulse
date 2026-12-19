@@ -315,8 +315,15 @@ export function CommandCenter() {
         showToast(err.error || 'Sync failed');
         return;
       }
+      const summary = await res.json();
       await loadLiveData();
-      showToast('Inbox updated');
+      if (summary.ok) {
+        showToast(`Inbox updated · ${summary.synced} thread(s)`);
+      } else {
+        showToast(`Sync incomplete · ${summary.failedAccounts} account(s) need attention`);
+      }
+    } catch {
+      showToast('Sync failed. Check your connection and retry.');
     } finally {
       setSyncing(false);
     }

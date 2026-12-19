@@ -1,0 +1,22 @@
+export interface SyncAccountResult {
+  accountId: string;
+  email: string;
+  synced: number;
+  notified: number;
+  failedThreads: number;
+  error?: string;
+}
+
+export function summarizeSync(results: SyncAccountResult[]) {
+  const failedAccounts = results.filter((account) => account.error).length;
+  const synced = results.reduce((total, account) => total + account.synced, 0);
+  const failedThreads = results.reduce((total, account) => total + account.failedThreads, 0);
+  return { ok: failedAccounts === 0 && failedThreads === 0, failedAccounts, synced, failedThreads };
+}
+
+// Wait for every started job before reporting account status. A failed job
+// must not detach work or prevent unrelated threads in a batch from completing.
+export async function settleSyncBatch<T>(items: T[], job: (item: T) => Promise<void>) {
+  const settled = await Promise.allSettled(items.map(async (item) => job(item)));
+  return settled.filter((result) => result.status === 'rejected').length;
+}

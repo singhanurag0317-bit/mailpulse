@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
 import { isLiveMode } from '@/lib/env';
+import { summarizeSync } from '@/lib/sync-results';
 import { syncAllGmailAccounts } from '@/lib/sync-engine';
 
 function isCronAuthorized(req: NextRequest): boolean {
@@ -25,10 +26,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const results = await syncAllGmailAccounts();
-    return NextResponse.json({ ok: true, mode: 'live', results });
+    const summary = summarizeSync(results);
+    return NextResponse.json({ ...summary, mode: 'live', results }, { status: summary.ok ? 200 : 207 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Sync failed' },
+      { error: 'Sync failed. Check connection and retry.' },
       { status: 500 }
     );
   }
