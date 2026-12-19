@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
@@ -703,9 +704,13 @@ export function CommandCenter() {
               <div>
                 <h1 className="text-lg font-semibold">Connect your Gmail accounts</h1>
                 <p className="mt-1 text-sm text-muted">
-                  No demo data is loaded. Connect your real free Supabase database and Google account to see your emails here.
+                  Connect a Supabase database and Google account to see your emails here, or explore the sample inbox without connecting anything.
                 </p>
               </div>
+
+              <Link href="/demo" prefetch={false} className="inline-flex rounded-md border border-line px-4 py-2 text-sm font-medium underline-offset-4 hover:underline">
+                Try the sample inbox
+              </Link>
 
               <div className="space-y-2.5 rounded-lg border border-line bg-canvas p-4">
                 <SetupStep
