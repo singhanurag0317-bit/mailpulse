@@ -237,7 +237,8 @@ export async function triggerSync(): Promise<boolean> {
     method: 'POST',
     headers: headers(),
   });
-  return res.ok;
+  const data = await res.json().catch(() => null);
+  return res.ok && data?.ok === true;
 }
 
 export async function sendMail(payload: {
