@@ -44,13 +44,19 @@ export interface MobileReminder {
   completed: boolean;
 }
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
-const ACCESS_KEY = process.env.EXPO_PUBLIC_ACCESS_KEY || '';
+const API_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://mailpulse-omega.vercel.app'
+).replace(/\/+$/, '');
+let runtimeAccessKey = process.env.EXPO_PUBLIC_ACCESS_KEY || '';
+
+export function setRuntimeAccessKey(key: string): void {
+  runtimeAccessKey = key.trim();
+}
 
 function headers(): Record<string, string> {
   return {
     'Content-Type': 'application/json',
-    ...(ACCESS_KEY ? { 'x-mailpulse-key': ACCESS_KEY } : {}),
+    ...(runtimeAccessKey ? { 'x-mailpulse-key': runtimeAccessKey } : {}),
   };
 }
 
@@ -60,6 +66,7 @@ export function isApiConfigured(): boolean {
 
 export async function fetchDashboard(view: string): Promise<{
   connected: boolean;
+  needsKey?: boolean;
   accounts: MobileAccount[];
   threads: MobileThread[];
   reminders: MobileReminder[];
@@ -74,6 +81,9 @@ export async function fetchDashboard(view: string): Promise<{
       fetch(`${API_URL}/api/threads?view=${encodeURIComponent(view)}`, { headers: headers() }),
       fetch(`${API_URL}/api/reminders`, { headers: headers() }),
     ]);
+    if (accRes.status === 401 || thrRes.status === 401) {
+      return { connected: false, needsKey: true, accounts: [], threads: [], reminders: [] };
+    }
     if (!accRes.ok || !thrRes.ok) {
       return { connected: false, accounts: [], threads: [], reminders: [] };
     }

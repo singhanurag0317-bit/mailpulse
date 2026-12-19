@@ -20,6 +20,7 @@ import {
   MobileThread,
   performThreadAction,
   sendMail,
+  setRuntimeAccessKey,
 } from './src/api';
 import { setupAndroidPushNotifications } from './src/notifications';
 import { colors } from './src/theme';
@@ -29,6 +30,8 @@ type Tab = 'priority' | 'unified' | 'reminders' | 'accounts';
 export default function App() {
   const [tab, setTab] = useState<Tab>('unified');
   const [connected, setConnected] = useState(false);
+  const [needsKey, setNeedsKey] = useState(false);
+  const [accessKeyInput, setAccessKeyInput] = useState('');
   const [accounts, setAccounts] = useState<MobileAccount[]>([]);
   const [threads, setThreads] = useState<MobileThread[]>([]);
   const [reminders, setReminders] = useState<MobileReminder[]>([]);
@@ -45,6 +48,7 @@ export default function App() {
     const view = tab === 'priority' ? 'priority' : 'unified';
     const data = await fetchDashboard(view);
     setConnected(data.connected);
+    setNeedsKey(Boolean(data.needsKey));
     setAccounts(data.accounts);
     setThreads(data.threads);
     setReminders(data.reminders);
@@ -106,10 +110,37 @@ export default function App() {
         {!connected ? (
           <View style={styles.emptyWrap}>
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>Connect your Gmail accounts</Text>
-              <Text style={styles.emptyDesc}>
-                No demo data is loaded. Set EXPO_PUBLIC_API_URL in apps/mobile/.env to your deployed MailPulse web app after connecting your real Gmail accounts.
+              <Text style={styles.emptyTitle}>
+                {needsKey ? 'Unlock MailPulse' : 'Connect your Gmail accounts'}
               </Text>
+              <Text style={styles.emptyDesc}>
+                {needsKey
+                  ? 'Enter your MailPulse access key to load your synced Gmail accounts.'
+                  : 'Connect your real Gmail accounts on the web app first, then pull to refresh.'}
+              </Text>
+              {needsKey && (
+                <View style={{ marginTop: 12, gap: 10 }}>
+                  <TextInput
+                    secureTextEntry
+                    placeholder="Access key"
+                    placeholderTextColor={colors.muted}
+                    value={accessKeyInput}
+                    onChangeText={setAccessKeyInput}
+                    style={styles.input}
+                  />
+                  <Pressable
+                    style={styles.primaryBtn}
+                    onPress={() => {
+                      setRuntimeAccessKey(accessKeyInput);
+                      void load();
+                    }}
+                  >
+                    <Text style={[styles.primaryBtnText, { textAlign: 'center', paddingVertical: 4 }]}>
+                      Unlock
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           </View>
         ) : tab === 'reminders' ? (
