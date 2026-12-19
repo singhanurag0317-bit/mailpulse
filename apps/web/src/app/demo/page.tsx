@@ -9,6 +9,21 @@ export const metadata: Metadata = {
 
 const examples = [
   {
+    fromEmail: 'apply@harbour.example', fromName: 'Harbour Labs',
+    subject: 'Application received · Software engineering intern',
+    snippet: 'We received your application. Reference HL-408.',
+  },
+  {
+    fromEmail: 'team@orchard.example', fromName: 'Orchard Careers',
+    subject: 'Online assessment for the backend internship',
+    snippet: 'Complete the coding test by Friday. Allow 60 minutes.',
+  },
+  {
+    fromEmail: 'postmaster@example.org', fromName: 'Mail delivery service',
+    subject: 'Delivery failed · Job application',
+    snippet: 'Recipient address rejected. Your message could not be delivered.',
+  },
+  {
     fromEmail: 'hiring@studio.example',
     fromName: 'Studio Hiring',
     subject: 'Interview invitation: frontend internship',

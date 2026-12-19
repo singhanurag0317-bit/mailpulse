@@ -70,3 +70,23 @@ test('extracts meeting URL and builds Google Calendar deep-link', () => {
   assert.ok(events[0].calendarUrl.startsWith('https://calendar.google.com/calendar/render?'));
   assert.equal(events[0].meetingUrl, 'https://meet.google.com/xyz-abcd-efg');
 });
+
+import { hiringHint } from '../hiring';
+
+for (const [subject, snippet, expected] of [
+  ['Interview invitation', 'Delivery failed', 'Delivery failed'],
+  ['Application received', 'Please complete the online assessment', 'Assessment'],
+  ['APPLICATION RECEIVED', '', 'Application received'],
+  ['Your application', 'Schedule a technical round', 'Interview'],
+  ['Internship offer', 'Offer withdrawn', 'Review needed'],
+  ['Internship offer', 'Read the attached letter', 'Offer'],
+  ['Interview scheduled', 'We are not moving forward', 'Rejection'],
+  ['Weekly newsletter', 'Coding test tips', null],
+  ['Release notes', 'Please review', null],
+] as const) {
+  test('hiring signal: ' + subject + ' / ' + snippet, () => {
+    const result = hiringHint(subject, snippet);
+    assert.equal(result?.stage ?? null, expected);
+    if (result) assert.ok(result.evidence && result.action);
+  });
+}
