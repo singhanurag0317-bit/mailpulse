@@ -26,7 +26,8 @@
         {
           "color": "#18181b"
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {
