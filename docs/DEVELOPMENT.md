@@ -1,0 +1,104 @@
+# MailPulse engineering journal and release checklist
+
+Owner: Anurag Singh. Development is AI-assisted; implementation and verification should be reviewed and independently reproduced by the owner before interview claims. This is a living engineering checklist, not a claim that every feature is production-ready.
+
+## Phase 0 baseline — 19 December 2026
+
+Audited commit [ae215368](https://github.com/singhanurag0317-bit/mailpulse/commit/ae21536897d1d05d0b4706230c8fc2c85b24f567). The repository tree contains 63 files (including lockfiles and the demo screenshot); local copies were checked against Git blob SHAs. Both [PR #1](https://github.com/singhanurag0317-bit/mailpulse/pull/1) (sample inbox) and [PR #2](https://github.com/singhanurag0317-bit/mailpulse/pull/2) (hiring suggestions) are merged; the feature branches still exist. No open PRs at baseline. No GitHub Actions runs at baseline. Vercel's commit status was success with description "Deployment has completed"; this does not prove an authenticated Gmail session works.
+
+### Reproduced baseline
+
+- Node 24.24.0, npm 11.21.3: root `npm ci --offline --no-audit --no-fund` succeeded from the available local package cache.
+- `npm run test:shared`: 12 passing, zero failures. Verified priority/VIP scoring, promotion suppression, event/calendar extraction and nine hiring-hint cases.
+- `NEXT_TELEMETRY_DISABLED=1 npm run build`: success with 17 generated pages/routes; static demo build succeeded. Build output reported 112 kB first-load JS for /demo and 127 kB for /; these are Next build estimates, not real-world latency measurements.
+- `npm run lint`: cannot serve as a reproducible lint gate yet; Next requests interactive ESLint setup and no config is committed.
+- Mobile `npm ci --offline`: blocked by missing cached Expo dependency (yocto-queue 0.1.0). No Android SDK/emulator/ADB available, no mobile build or push verification.
+- No credentials were accessed, no real inbox calls were made, no genuine mail was sent or changed, and no database mutations were executed. No production auth, database, OAuth, notification or Android workflows were verified.
+
+### Architecture and data flow
+
+```mermaid
+flowchart LR
+  W[Next.js web client] --> API[Next.js server API]
+  M[Expo Android client] --> API
+  API --> A[Single-owner access gate]
+  A --> DB[(Supabase Postgres)]
+  A --> G[Google OAuth / Gmail]
+  CRON[External cron] --> SYNC[Sync route and engine]
+  SYNC --> G
+  SYNC --> RULES[Shared deterministic scoring and extraction]
+  RULES --> DB
+  SYNC --> FCM[Firebase Cloud Messaging]
+  DEMO[Public fictional demo] --> RULES
+```
+
+Workspace packages: `packages/shared` holds types, scoring, dates and hiring hints; `apps/web` has App Router components, server routes and integration adapters; `apps/mobile` is a separate Expo project with its own lockfile and duplicated API models. The server reads Gmail refresh tokens encrypted with AES-256-GCM; uses a service-role Supabase client; stores thread metadata, snippets, attachment metadata, rule scores and extracted event suggestions; fetches full mail and attachments on demand. Per-account Gmail IDs form a unique composite key in email_threads.
+
+The schema has email_accounts, email_threads, priority_rules, reminders and push_devices. RLS is enabled and no browser-direct policies are defined; service-role API access bypasses RLS. There is no user/tenant ownership column. This is a single-owner deployment supporting multiple Gmail accounts, not a multi-tenant SaaS with isolated users.
+
+### Feature inventory and gaps
+
+| Area | Source-verified implementation | Gaps / not independently live-verified |
+|---|---|---|
+| Authentication | Access-key gate, OAuth code flow, state nonce, encrypted refresh token | Missing-key fail-open at baseline; legacy cookie lacked server expiry; no users, rate limit, tenant isolation or PKCE |
+| Accounts / inbox | OAuth upsert/disconnect, unified and per-account filters, cached threads | Real account integration untested; removal deletes cached account but does not revoke Google grant; account removal is cascading in DB |
+| Thread actions | Gmail label modification, archive/read/star/trash, app-local snooze timestamp | No automatic wake of expired snoozes; optimistic UI ignores errors; action input and DB write validation inadequate |
+| Reading / compose | Plain-text conversation, on-demand Gmail data, send/reply/forward UI, attachment download | Missing reliable Message-ID/In-Reply-To/References; reply targets latest sender even when owner; failure may close draft; attachment MIME and message membership unsafe at baseline |
+| Search | Client and API filtering of bounded cached metadata | API filters after limit, no true server pagination or Gmail full-text search; existing FTS index unused |
+| Sync | 100 inbox thread IDs/account, batches of eight, upsert by composite key, optional Gmail watch | Not incremental history sync; no page token; stale archive/trash state, no reconciliation, no backoff or lease; upsert errors ignored and concurrent jobs can duplicate alerts |
+| Priority | Custom VIP sender/domain/keyword weights, score/tier/category/reasons, promotion penalty | Negative/suppression reasons incomplete; threshold fixed; false-positive override/history missing; rules rescore only in memory until new sync |
+| Hiring | Shared English phrase heuristic and evidence/next-action in real reading pane and six-message sample | No structured extraction, application records, review workflow, anomaly reconciliation or CSV; cannot infer company/status reliably from a snippet |
+| Deadlines | Candidate date extraction, Calendar deep link, manual reminders | Date matching uses server-local timezone, accepts rollover dates, no scheduled delivery/digest or notification preferences; deep link is not calendar API sync |
+| UI | Responsive command center, search, shortcuts, themes, setup and demo | Not fully accessible; README claims R shortcut but handler missing; no product landing/tracker/analytics screens; errors can be silent |
+| Mobile | Inbox/navigation, API header auth, thread actions, compose/reminders/rules, FCM registration source | Public Expo key could be compiled into APK; mobile auth/account linking/attachment access/offline behavior/push untested; no new APK |
+| Deployment | Vercel config, setup guide, environment examples | No automated CI at baseline; mobile dependency/tooling blockers; free-tier and OAuth approval constraints must be checked before rollout |
+| Privacy | Encrypted refresh tokens, server integration, plain text mail rendering | Global service-role data, lack of tenant isolation, no retention controls; notification previews contain email contents; provider response bodies can leak into logs/errors |
+
+## Engineering decisions
+
+1. **Preserve the monorepo and deterministic engine.** Shared code is useful across surfaces. Do not introduce an LLM, queue, Redis or new datastore without a measured requirement.
+2. **Harden the single-owner boundary first.** Multi-account is not multi-user. Keeping a safe single-owner profile allows an incremental route to proper account ownership and scoped authorization later. The demo stays public and strictly fictional.
+3. **Review before changing application state.** Hiring hints are evidence, not authority. Future tracker records should retain source IDs, confidence, and manual corrections; ambiguous messages must not override confirmed state.
+4. **Prove every milestone.** Test synthetic fixtures first, build on focused branches, keep deployment rollback to previous known-good commit, use no real mail or destructive DB operations.
+
+## Permanent checklist
+
+- [x] Phase 0 — audit repository files, PRs, architecture, dependencies, auth, deployment status, tests and web baseline build.
+- [ ] Phase 0 — authenticated staging integration, mobile typecheck/build, browser/accessibility baseline and dependency vulnerability audit (network/tooling or credentials required).
+- [ ] Phase 1 — secure auth, real multi-account staging, thread lifecycle, sync reconciliation, filtering/pagination, compose/reply/forward, attachments, snooze wake, loading/error states.
+- [ ] Phase 2 — configurable explainable priority scoring, explicit penalties, user overrides, duplicate prevention, automated regression tests.
+- [ ] Phase 3 — structured application candidates, source references, all requested statuses, manual review and corrections, confirmed status history, deduplication, search/filters, dashboard, CSV.
+- [ ] Phase 4 — timezone-aware deadline extraction, calendar integration, due jobs and digest, upcoming events, reminders, follow-up detection and preferences.
+- [ ] Phase 5 — incremental sync, leases/idempotency, bounded retry/backoff, failed job handling, pagination/indexes, monitoring and health; queues/cache only if warranted.
+- [ ] Phase 6 — original accessible design system, landing/onboarding/auth, inbox, tracker, deadlines, analytics, rules/accounts/settings and interactive demo.
+- [ ] Phase 7 — Expo auth and shared models, test Android build, reliable push and reminders, offline behavior.
+- [ ] Phase 8 — evaluate privacy-preserving optional AI; retain non-AI functionality.
+- [ ] Phase 9 — ownership isolation, least privilege, expiry, revocation, data retention/deletion, safe logging, secret handling and privacy documentation.
+- [ ] Phase 10 — CI, unit/integration/E2E/DB/auth/responsive/accessibility/performance/regression checks; verified staging and production deployment.
+- [ ] Phase 11 — README, public demo, genuine screenshots, architecture/schema/API/setup/env/deploy/ADR docs, measured performance and limitations, resume bullets, recruiter demo, explanation and interview exercises.
+
+## First hardening change — owner gate, session and attachment safety
+
+- Fail closed if live mode is configured without MAILPULSE_ACCESS_KEY; the public fictional demo remains available. Existing web sessions must unlock again after the session format change. Header key auth is retained for native clients.
+- Cookies carry signed expiry and a random nonce, validated using constant-time comparison. Lock deletes the local cookie; key rotation invalidates all sessions. It is still a shared owner key, not multi-user identity, and stolen valid cookies remain usable until expiry or rotation.
+- OAuth start requires live setup, callback requires valid owner authorization and existing nonce verification.
+- Download attachments only after Gmail confirms membership in the requested thread and message. Send downloads as a non-executable binary attachment with no-store and nosniff headers. Never use client-provided MIME/filename.
+- New mobile builds ask for the access key at runtime rather than bundling it as EXPO_PUBLIC_ACCESS_KEY. Any already-distributed APK built with the key should be evaluated and the key rotated through the owner if needed. Mobile runtime was not tested.
+- No DB schema change, actual mailbox operation, paid service, or secret rotation. Remaining issues listed above are intentionally not claimed fixed.
+
+### Mentoring exercise
+
+1. Trace an authenticated GET from CommandCenter to the server gate and Supabase. Explain why RLS alone does not isolate service-role requests.
+2. Write a test for an expired signed cookie. Contrast HMAC authentication with encryption and explain why a nonce makes otherwise-identical sessions distinct.
+3. Draw the attachment request: local thread ID → account token → Gmail thread metadata → permitted message + attachment → forced download. Explain why the frontend isn't an authorization boundary.
+4. Explain the difference between thread upsert idempotency and push notification idempotency. Propose a unique event ID for the latter.
+
+Next: verify staging with an explicitly authorized synthetic account; fix misleading sync success, retry and snooze reliability, then implement an application candidate/review model using the existing deterministic signals.
+
+### Verification of first hardening change
+
+- `npm run test:access`: 6/6 passed (setup access, fail-closed live gate, native header access, valid/tampered sessions, expiry and key rotation).
+- `npm run test:shared`: 12/12 passed, no classifier changes.
+- `npm run build`: production build passed.
+- `npm run test:smoke`: 2/2 passed against production Next.js locally with synthetic environment values. Checked anonymous rejection on 12 protected route/method pairs, demo accessibility, missing-key setup error, invalid and tampered sessions, cookie attributes, OAuth state mismatch and local cookie removal. No provider calls or database writes.
+- Attachment download membership and MIME behavior were source-reviewed and compiled, not exercised against an actual Gmail account. Live OAuth and mobile remain unverified.

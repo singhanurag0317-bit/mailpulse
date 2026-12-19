@@ -53,3 +53,7 @@ Follow [SETUP_FREE_CLOUD.md](./SETUP_FREE_CLOUD.md) to wire up:
 Open `/demo` → **Next steps** to compare an application receipt, assessment, interview and bounced email. Each card quotes its matching phrase. The inbox reading pane uses the same shared rules on the thread subject and snippet. A delivery failure takes priority over a quoted application. These English phrase matches can miss updates or misread quoted mail. Review the actual message before acting. No automatic status changes, new permissions or external model calls.
 
 ![Next steps for sample hiring emails](docs/next-steps.webp)
+
+## Engineering status
+
+See [the engineering journal and development checklist](docs/DEVELOPMENT.md) for the verified baseline, architecture, known limitations, and upcoming work. The live installation currently supports one owner with multiple linked accounts, not multi-tenant SaaS.

@@ -1,3 +1,4 @@
+import { requiresAccessKey } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import { isGoogleOAuthConfigured, isLiveMode, isSupabaseConfigured } from '@/lib/env';
 
@@ -8,7 +9,7 @@ export async function GET() {
     supabaseConfigured: isSupabaseConfigured(),
     googleOAuthConfigured: isGoogleOAuthConfigured(),
     encryptionKeyConfigured: Boolean(process.env.TOKEN_ENCRYPTION_KEY),
-    accessKeyRequired: Boolean(process.env.MAILPULSE_ACCESS_KEY),
+    accessKeyRequired: requiresAccessKey(),
     timestamp: new Date().toISOString(),
   });
 }
