@@ -2,6 +2,7 @@
   "expo": {
     "name": "MailPulse",
     "slug": "mailpulse",
+    "owner": "anurag151206s-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
