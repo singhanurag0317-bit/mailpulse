@@ -26,6 +26,7 @@ export interface EmailAccount {
   provider: 'gmail';
   lastSyncedAt: string | null;
   syncStatus: 'ok' | 'syncing' | 'error';
+  syncError?: string | null;
   unreadCount?: number;
   isDemo?: boolean;
 }

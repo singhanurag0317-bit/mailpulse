@@ -37,6 +37,7 @@ export interface MobileAccount {
   label: string;
   lastSyncedAt: string | null;
   syncStatus?: 'ok' | 'syncing' | 'error';
+  syncError?: string | null;
 }
 
 export interface MobileAttachment {
@@ -232,14 +233,14 @@ export async function performThreadAction(
   return res.ok;
 }
 
-export async function triggerSync(): Promise<boolean> {
-  if (!isApiConfigured()) return false;
+export async function triggerSync(): Promise<{ ok: boolean; newThreads?: number; error?: string }> {
+  if (!isApiConfigured()) return { ok: false, error: 'MailPulse is not connected.' };
   const res = await fetch(`${API_BASE_URL}/api/sync`, {
     method: 'POST',
     headers: headers(),
   });
   const data = await res.json().catch(() => null);
-  return res.ok && data?.ok === true;
+  return { ok: res.ok && data?.ok === true, newThreads: data?.newThreads, error: data?.error };
 }
 
 export async function sendMail(payload: {

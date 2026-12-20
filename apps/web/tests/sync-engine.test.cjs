@@ -75,7 +75,7 @@ test('incremental sync advances checkpoint only after all saves; reconciles conf
   assert.equal(f.rows.email_accounts[0].sync_history_id,'120');
   assert.equal(f.rows.email_threads.find(t=>t.gmail_thread_id==='old').is_trashed,true);
   assert.equal(f.rows.email_threads.some(t=>t.gmail_thread_id==='sent'),false);
-  assert.deepEqual(f.calls.sort(),['history:100','thread:new','thread:old','thread:sent'].sort());
+  assert.deepEqual(f.calls.sort(),['history:100','inbox','thread:new','thread:old','thread:sent'].sort());
 });
 test('failed save never advances cursor or successful sync timestamp', async () => {
   const f=fixture({failSave:true,account:{last_synced_at:'2020-01-01T00:00:00Z'}});
@@ -109,4 +109,22 @@ test('another running sync is not overwritten; partial history progress is repor
   assert.match(partial[0].error,/pending/);
   assert.equal(backlog.rows.email_accounts[0].sync_history_id,'105');
   assert.equal(backlog.rows.email_accounts[0].last_synced_at,undefined);
+});
+
+test('recent Gmail inbox repairs missing cache entries even with an empty history delta', async () => {
+  const f = fixture({inbox:['new','existing'], threads:[{gmail_thread_id:'existing'}], delta:()=>({threadIds:[],checkpoint:'120',morePending:false})});
+  const [result] = await syncAllGmailAccounts({fullRefresh:true});
+  assert.equal(result.error,undefined);
+  assert.equal(result.newThreads,1);
+  assert.equal(result.synced,2);
+  assert.ok(f.rows.email_threads.some(t=>t.gmail_thread_id==='new' && !t.is_archived));
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'120');
+});
+test('a revoked Gmail grant is reported safely and does not advance the cursor', async () => {
+  const f = fixture();
+  gmail.refreshAccessToken = async () => { throw new gmail.GmailTokenError(true); };
+  const [result] = await syncAllGmailAccounts();
+  assert.match(result.error,/Reconnect Gmail/);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
+  assert.equal(f.rows.email_accounts[0].sync_status,'error');
 });

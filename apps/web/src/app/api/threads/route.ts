@@ -110,5 +110,5 @@ export async function GET(req: NextRequest) {
   }
 
   const threads = (data || []).map((row) => mapRowToThread(row as Record<string, unknown>));
-  return NextResponse.json({ mode: 'live', threads });
+  return NextResponse.json({ mode: 'live', threads }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
