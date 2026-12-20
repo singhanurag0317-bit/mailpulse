@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       syncStatus: a.sync_status,
       syncError: a.sync_error,
     })),
-  });
+  }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function DELETE(req: NextRequest) {

@@ -69,6 +69,8 @@ Vercel Hobby allows only 1 cron job/day, so use [cron-job.org](https://cron-job.
 
 This schedules bounded sync attempts and may trigger P1/P2 push alerts when configured. Check the JSON result for partial sync failure (HTTP 207); an HTTP success alone does not confirm all accounts synchronized.
 
+The web inbox also checks for changes while visibly open (about every 45 seconds, with Gmail sync attempts no more often than every two minutes). Manual Refresh reconciles up to 100 current Gmail inbox threads per account, independently of the history checkpoint. The refresh result reports newly imported threads, and the Accounts panel shows the last successful sync and any account error. These bounds are not a full-mailbox import; the external schedule is still needed for synchronization while the app is closed.
+
 ---
 
 ## 6. Build the Free Android App (`.apk`) + Push Notifications

@@ -48,9 +48,17 @@ export async function exchangeCodeForTokens(code: string): Promise<{
   return res.json();
 }
 
+export class GmailTokenError extends Error {
+  constructor(public readonly reconnect: boolean) {
+    super(reconnect ? 'Gmail authorization needs reconnecting' : 'Gmail token refresh failed');
+  }
+}
+
 export async function refreshAccessToken(refreshToken: string): Promise<string> {
   const res = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       refresh_token: refreshToken,
@@ -60,9 +68,11 @@ export async function refreshAccessToken(refreshToken: string): Promise<string> 
     }),
   });
   if (!res.ok) {
-    throw new Error(`Google token refresh failed: ${await res.text()}`);
+    const error = await res.json().catch(() => ({}));
+    throw new GmailTokenError(error?.error === 'invalid_grant');
   }
   const data = (await res.json()) as { access_token: string };
+  if (!data.access_token) throw new GmailTokenError(false);
   return data.access_token;
 }
 

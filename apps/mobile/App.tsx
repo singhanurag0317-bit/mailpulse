@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -113,6 +113,7 @@ export default function App() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const syncBusy = useRef(false);
   const [loadingBody, setLoadingBody] = useState(false);
   const [loadingView, setLoadingView] = useState(false);
 
@@ -195,6 +196,7 @@ export default function App() {
           setThreads(list);
         }
       }
+      return data.connected;
     },
     [activeView, fromAccountId]
   );
@@ -218,22 +220,33 @@ export default function App() {
     }
   };
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadAll();
-    setRefreshing(false);
-  };
-
-  const handleSync = async () => {
-    if (!connected || syncing) return;
+  // Both refresh controls read Gmail first, not just the local metadata cache.
+  const handleSync = async (pull = false) => {
+    if (!connected || syncBusy.current) return;
+    syncBusy.current = true;
     setSyncing(true);
+    if (pull) setRefreshing(true);
     try {
-      const ok = await triggerSync();
-      await loadAll();
-      showToast(ok ? 'Inbox synced' : 'Could not sync now');
+      const result = await triggerSync();
+      const reloaded = await loadAll();
+      showToast(!reloaded ? 'Could not reload inbox. Refresh to retry.' :
+        result.ok ? `Gmail checked · ${result.newThreads ?? 0} new thread(s)` :
+        result.error || 'Sync incomplete. Check Accounts.');
+    } catch {
+      showToast('Could not sync now. Check your connection.');
     } finally {
       setSyncing(false);
+      setRefreshing(false);
+      syncBusy.current = false;
     }
+  };
+  const onRefresh = async () => {
+    if (!connected) {
+      setRefreshing(true);
+      try { await loadAll(); } finally { setRefreshing(false); }
+      return;
+    }
+    await handleSync(true);
   };
 
   const handleUnlock = async () => {
@@ -1634,7 +1647,12 @@ export default function App() {
                         {acc.email}
                         {acc.lastSyncedAt
                           ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}`
-                          : ''}
+                          : ' · never synced'}
+                      </Text>
+                      <Text style={styles.meta}>
+                        {acc.syncStatus === 'syncing' ? 'Checking Gmail…' :
+                          acc.syncStatus === 'error' ? acc.syncError || 'Sync needs attention' :
+                          acc.lastSyncedAt ? 'Last Gmail sync completed' : 'Waiting for initial sync'}
                       </Text>
                     </View>
                     <Pressable

@@ -7,6 +7,7 @@ import {
 import { decryptSecret } from './crypto';
 import {
   gmailGetThread,
+  GmailTokenError,
   gmailGetHistoryDelta,
   gmailGetHistoryId,
   gmailListThreadIds,
@@ -20,7 +21,7 @@ import { getSupabaseAdmin } from './supabase';
 
 import { settleSyncBatch, SyncAccountResult } from './sync-results';
 
-export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
+export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefresh?: boolean } = {}): Promise<SyncAccountResult[]> {
   const supabase = getSupabaseAdmin();
 
   const { data: accounts, error: accErr } = await supabase
@@ -48,6 +49,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
 
   for (const account of accounts) {
     let synced = 0;
+    let newThreads = 0;
     let notified = 0;
     let failedThreads = 0;
     let leaseVersion: string | undefined;
@@ -57,7 +59,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
       // Compare-and-swap on the existing version column; stale leases are
       // recoverable after 15 minutes. No database migration is required.
       if (account.sync_status === 'syncing' && Date.now() - Date.parse(account.updated_at) < 15 * 60_000) {
-        results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: 'Account sync already in progress.' });
+        results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account sync already in progress.' });
         continue;
       }
       const { data: lease, error: statusError } = await supabase
@@ -68,7 +70,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
         .select('updated_at').maybeSingle();
       if (statusError) throw new Error('Could not mark account as syncing');
       if (!lease) {
-        results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: 'Account changed; refresh to retry.' });
+        results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account changed; refresh to retry.' });
         continue;
       }
       leaseVersion = lease.updated_at;
@@ -96,8 +98,12 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
         // Capture before listing so concurrent mailbox changes are replayed
         // on the next history sync, not lost during bootstrap.
         if (supportsHistory) checkpoint = await gmailGetHistoryId(accessToken);
-        threadIds = await gmailListThreadIds(accessToken, 100, 'in:inbox');
-      }
+        }
+      // A history checkpoint alone is not proof that the cache contains
+      // recent Gmail mail. Reconcile the present inbox even for an empty delta.
+      // Never replace/skip the history cursor when doing this targeted repair.
+      const recentInbox = await gmailListThreadIds(accessToken, bootstrap || fullRefresh ? 100 : 30, 'in:inbox');
+      threadIds = [...new Set([...recentInbox, ...(threadIds || [])])];
 
       // Independently reconcile stale cached rows to catch archived/deleted
       // mail and eventually refresh scores when custom rules have changed.
@@ -227,6 +233,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
 
           if (upsertError || !upserted?.id) throw new Error('Could not save thread metadata');
           synced += 1;
+          if (!existing) newThreads += 1;
 
           if (
             eligibleForPush(labels, existing?.notified_at, existing?.snoozed_until) &&
@@ -258,9 +265,13 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
       if (process.env.GMAIL_PUBSUB_TOPIC) {
         const expMs = account.watch_expiration ? new Date(account.watch_expiration).getTime() : 0;
         if (!expMs || expMs - Date.now() < 48 * 3600_000) {
-          const watch = await gmailStartWatch(accessToken, process.env.GMAIL_PUBSUB_TOPIC);
-          watchUpdate.history_id = watch.historyId;
-          watchUpdate.watch_expiration = new Date(Number(watch.expiration)).toISOString();
+          try {
+            const watch = await gmailStartWatch(accessToken, process.env.GMAIL_PUBSUB_TOPIC);
+            watchUpdate.history_id = watch.historyId;
+            watchUpdate.watch_expiration = new Date(Number(watch.expiration)).toISOString();
+          } catch {
+            // Optional push registration must not prevent polling or cursor progress.
+          }
         }
       }
 
@@ -277,17 +288,21 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
         .eq('id', account.id).eq('updated_at', leaseVersion).select('id').maybeSingle();
 
       if (finishError || !finished) throw new Error('Could not record completed sync');
-      results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) });
-    } catch {
+      results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) });
+    } catch (err) {
       // Provider errors can include private email or credential data; expose only a bounded generic message.
       const msg = failedThreads > 0
         ? `${failedThreads} thread(s) failed to sync. Refresh to retry.`
-        : 'Account sync failed. Check connection and retry.';
+        : err instanceof GmailTokenError && err.reconnect
+          ? 'Google authorization expired or was revoked. Reconnect Gmail.'
+          : err instanceof GmailReadError
+            ? 'Gmail could not be read. Check permissions or try again.'
+            : 'Account sync failed. Check connection and retry.';
       if (leaseVersion) await supabase
         .from('email_accounts')
         .update({ sync_status: 'error', sync_error: msg })
         .eq('id', account.id).eq('updated_at', leaseVersion);
-      results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: msg });
+      results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: msg });
     }
   }
 

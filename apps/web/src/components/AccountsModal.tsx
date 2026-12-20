@@ -81,8 +81,13 @@ export function AccountsModal({
                     <div className="truncate text-xs font-medium">{acc.label}</div>
                     <div className="truncate text-[11px] text-muted">
                       {acc.email}
-                      {acc.lastSyncedAt ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}` : ''}
+                      {acc.lastSyncedAt ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}` : ' · never synced'}
                     </div>
+                    <p className="mt-1 text-[11px] text-muted" role="status">
+                      {acc.syncStatus === 'syncing' ? 'Checking Gmail…' :
+                        acc.syncStatus === 'error' ? (acc.syncError || 'Sync needs attention. Refresh to retry.') :
+                          acc.lastSyncedAt ? 'Last Gmail sync completed' : 'Waiting for initial sync'}
+                    </p>
                   </div>
                   <button
                     onClick={() => onDisconnect(acc.id)}

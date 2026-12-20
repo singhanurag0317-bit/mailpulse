@@ -2,6 +2,7 @@ export interface SyncAccountResult {
   accountId: string;
   email: string;
   synced: number;
+  newThreads?: number;
   notified: number;
   failedThreads: number;
   error?: string;
@@ -11,7 +12,8 @@ export function summarizeSync(results: SyncAccountResult[]) {
   const failedAccounts = results.filter((account) => account.error).length;
   const synced = results.reduce((total, account) => total + account.synced, 0);
   const failedThreads = results.reduce((total, account) => total + account.failedThreads, 0);
-  return { ok: failedAccounts === 0 && failedThreads === 0, failedAccounts, synced, failedThreads };
+  const newThreads = results.reduce((total, account) => total + (account.newThreads || 0), 0);
+  return { ok: results.length > 0 && failedAccounts === 0 && failedThreads === 0, accountsChecked: results.length, failedAccounts, synced, newThreads, failedThreads };
 }
 
 // Wait for every started job before reporting account status. A failed job

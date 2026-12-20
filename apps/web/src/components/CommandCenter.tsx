@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Check,
@@ -80,6 +80,11 @@ export function CommandCenter() {
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('Refresh Gmail');
+  const inboxBusy = useRef(false);
+  const lastSyncAttempt = useRef(0);
+  const accountSnapshot = useRef<EmailAccount[]>([]);
+  useEffect(() => { accountSnapshot.current = accounts; }, [accounts]);
   const [searchQuery, setSearchQuery] = useState('');
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -276,45 +281,138 @@ export function CommandCenter() {
   const handleSelectThread = useCallback(async (thread: EmailThread) => {
     setSelectedThreadId(thread.id);
     if (thread.isUnread) await handleThreadAction(thread.id, { action: 'read' });
-    if (!thread.messages?.length) {
-      setLoadingBody(true);
-      try {
-        const res = await fetch(`/api/threads/${thread.id}`);
-        if (!res.ok) throw new Error('Could not load full email; showing cached preview.');
-        const data = (await res.json()) as { thread: EmailThread };
-        setAllThreads(prev => prev.map(t => t.id === thread.id ? { ...t, ...data.thread } : t));
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not load full email.');
-      } finally { setLoadingBody(false); }
-    }
-  }, [showToast, handleThreadAction]);
+  }, [handleThreadAction]);
 
-  const handleSync = useCallback(async () => {
-    if (mode !== 'live') {
-      setAccountsOpen(true);
+  // When a new reply changes the selected thread's revision, reload its body
+  // without implicitly marking the new mail as read.
+  const selectedRevisionId = selectedThread?.id;
+  const selectedRevisionAt = selectedThread?.lastMessageAt;
+  const selectedRevisionCount = selectedThread?.messageCount;
+  const selectedHasBody = Boolean(selectedThread?.messages?.length);
+  useEffect(() => {
+    if (!selectedRevisionId || selectedHasBody || locked) {
+      setLoadingBody(false);
       return;
     }
+    const controller = new AbortController();
+    setLoadingBody(true);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/threads/${selectedRevisionId}`, { cache: 'no-store', signal: controller.signal });
+        if (res.status === 401) setLocked(true);
+        if (!res.ok) throw new Error('Could not load full email; showing cached preview.');
+        const data = (await res.json()) as { thread: EmailThread };
+        if (controller.signal.aborted) return;
+        setAllThreads(prev => prev.map(t => t.id === selectedRevisionId &&
+          t.lastMessageAt === selectedRevisionAt && t.messageCount === selectedRevisionCount
+          ? { ...t, messages: data.thread.messages } : t));
+      } catch {
+        if (!controller.signal.aborted) showToast('Could not load full email; showing cached preview.');
+      } finally {
+        if (!controller.signal.aborted) setLoadingBody(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedRevisionId, selectedRevisionAt, selectedRevisionCount, selectedHasBody, locked, showToast]);
+
+  // Refresh metadata without reinitializing rules, reminders, or the reading pane.
+  const refreshCachedInbox = useCallback(async (): Promise<EmailAccount[]> => {
+    const [accRes, thrRes] = await Promise.all([
+      fetch('/api/accounts', { cache: 'no-store' }),
+      fetch('/api/threads?view=all&limit=500', { cache: 'no-store' }),
+    ]);
+    if (accRes.status === 401 || thrRes.status === 401) {
+      setLocked(true);
+      throw new Error('Session expired. Unlock again.');
+    }
+    if (!accRes.ok || !thrRes.ok) throw new Error('Could not reload inbox data.');
+    const [acc, thr] = await Promise.all([accRes.json(), thrRes.json()]);
+    const nextAccounts: EmailAccount[] = acc.accounts || [];
+    accountSnapshot.current = nextAccounts;
+    setAccounts(nextAccounts);
+    setAllThreads(previous => {
+      const old = new Map(previous.map(thread => [thread.id, thread]));
+      return (thr.threads as EmailThread[] || []).map(thread => {
+        const cached = old.get(thread.id);
+        // Keep fetched bodies only while the cached message revision matches.
+        return cached?.messages && cached.lastMessageAt === thread.lastMessageAt &&
+          cached.messageCount === thread.messageCount
+          ? { ...thread, messages: cached.messages }
+          : thread;
+      });
+    });
+    return nextAccounts;
+  }, []);
+
+  const handleSync = useCallback(async (automatic = false) => {
+    if (mode !== 'live') {
+      if (!automatic) setAccountsOpen(true);
+      return;
+    }
+    if (inboxBusy.current) return;
+    inboxBusy.current = true;
+    lastSyncAttempt.current = Date.now();
     setSyncing(true);
+    setSyncMessage('Checking Gmail…');
     try {
-      const res = await fetch('/api/sync', { method: 'POST' });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showToast(err.error || 'Sync failed');
-        return;
-      }
-      const summary = await res.json();
-      await loadLiveData();
-      if (summary.ok) {
-        showToast(`Inbox updated · ${summary.synced} thread(s)`);
-      } else {
-        showToast(`Sync incomplete · ${summary.failedAccounts} account(s) need attention`);
-      }
-    } catch {
-      showToast('Sync failed. Check your connection and retry.');
+      const res = await fetch('/api/sync' + (automatic ? '?automatic=1' : ''), { method: 'POST', cache: 'no-store' });
+      if (res.status === 401) setLocked(true);
+      const summary = await res.json().catch(() => ({}));
+      // Refresh even if some accounts failed; successful accounts may have new mail.
+      await refreshCachedInbox();
+      const message = res.ok && summary.ok
+        ? `Gmail checked · ${summary.newThreads ?? 0} new thread(s)`
+        : summary.error || `Sync incomplete · ${summary.failedAccounts ?? 'Some'} account(s) need attention`;
+      setSyncMessage(message);
+      if (!automatic) showToast(message);
+    } catch (err) {
+      const message = err instanceof Error && err.message === 'Could not reload inbox data.'
+        ? 'Could not reload the inbox. Refresh to retry.'
+        : 'Sync failed. Check your connection and retry.';
+      setSyncMessage(message);
+      if (!automatic) showToast(message);
     } finally {
       setSyncing(false);
+      inboxBusy.current = false;
     }
-  }, [mode, loadLiveData, showToast]);
+  }, [mode, refreshCachedInbox, showToast]);
+
+  // Poll while the authorized app is visible. If the background scheduler has
+  // already updated the accounts, only fetch cached metadata; otherwise sync.
+  useEffect(() => {
+    if (!loaded || locked || mode !== 'live' || !accounts.length) return;
+    const tick = async () => {
+      if (document.visibilityState !== 'visible' || inboxBusy.current) return;
+      inboxBusy.current = true;
+      let current = accountSnapshot.current;
+      try {
+        current = await refreshCachedInbox();
+      } catch {
+        setSyncMessage('Could not reload inbox. Refresh to retry.');
+        return;
+      } finally {
+        inboxBusy.current = false;
+      }
+      const now = Date.now();
+      const interval = 2 * 60_000;
+      if (now - lastSyncAttempt.current < interval) return;
+      const stale = current.some(account =>
+        account.syncStatus !== 'ok' || !account.lastSyncedAt ||
+        !Number.isFinite(Date.parse(account.lastSyncedAt)) ||
+        now - Date.parse(account.lastSyncedAt) >= interval);
+      if (stale) void handleSync(true);
+    };
+    void tick();
+    const timer = window.setInterval(tick, 45_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [loaded, locked, mode, accounts.length, refreshCachedInbox, handleSync]);
 
   const handleSend = useCallback(async (payload: ComposePayload): Promise<boolean> => {
     try {
@@ -609,7 +707,7 @@ export function CommandCenter() {
           <button
             onClick={() => void handleSync()}
             disabled={syncing}
-            title="Refresh" aria-label="Refresh"
+            title={syncMessage} aria-label="Refresh"
             className="icon-button disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />

@@ -4,12 +4,12 @@ const { summarizeSync, settleSyncBatch } = require('../.test-build/sync-results.
 
 const account = (overrides = {}) => ({ accountId:'synthetic', email:'synthetic@example.invalid', synced:0, notified:0, failedThreads:0, ...overrides });
 
-test('successful accounts and empty inbox report consistent totals', () => {
-  assert.deepEqual(summarizeSync([]), { ok:true, failedAccounts:0, synced:0, failedThreads:0 });
-  assert.deepEqual(summarizeSync([account({synced:2}),account({synced:3})]), { ok:true, failedAccounts:0, synced:5, failedThreads:0 });
+test('successful accounts report totals; no connected accounts is not a sync', () => {
+  assert.deepEqual(summarizeSync([]), { ok:false, accountsChecked:0, failedAccounts:0, synced:0, newThreads:0, failedThreads:0 });
+  assert.deepEqual(summarizeSync([account({synced:2}),account({synced:3})]), { ok:true, accountsChecked:2, failedAccounts:0, synced:5, newThreads:0, failedThreads:0 });
 });
 test('partial sync counts only saved threads and marks the result incomplete', () => {
-  assert.deepEqual(summarizeSync([account({synced:2}),account({synced:3,failedThreads:1,error:'thread failure'})]), { ok:false, failedAccounts:1, synced:5, failedThreads:1 });
+  assert.deepEqual(summarizeSync([account({synced:2}),account({synced:3,failedThreads:1,error:'thread failure'})]), { ok:false, accountsChecked:2, failedAccounts:1, synced:5, newThreads:0, failedThreads:1 });
 });
 test('account-level failure is reported even when no thread work began', () => {
   assert.equal(summarizeSync([account({error:'connection failed'})]).ok,false);

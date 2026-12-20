@@ -13,7 +13,8 @@ function isCronAuthorized(req: NextRequest): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isCronAuthorized(req) && !verifyRequestAccess(req)) {
+  const cron = isCronAuthorized(req);
+  if (!cron && !verifyRequestAccess(req)) {
     return unauthorizedResponse();
   }
 
@@ -25,9 +26,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const results = await syncAllGmailAccounts();
+    const results = await syncAllGmailAccounts({ fullRefresh: !cron && req.nextUrl.searchParams.get('automatic') !== '1' });
     const summary = summarizeSync(results);
-    return NextResponse.json({ ...summary, mode: 'live', results }, { status: summary.ok ? 200 : 207 });
+    const error = summary.accountsChecked === 0 ? 'No Gmail accounts connected.' : undefined;
+    return NextResponse.json({ ...summary, mode: 'live', results, ...(error ? { error } : {}) }, { status: error ? 409 : summary.ok ? 200 : 207 });
   } catch (err) {
     return NextResponse.json(
       { error: 'Sync failed. Check connection and retry.' },
