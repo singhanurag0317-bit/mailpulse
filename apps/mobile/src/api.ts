@@ -31,6 +31,11 @@ export type ThreadAction =
   | 'snooze'
   | 'unsnooze';
 
+export const APPLICATION_STATUSES = ['Applied', 'Application received', 'Shortlisted', 'Assessment', 'Interview', 'Offer', 'Accepted', 'Rejected', 'Withdrawn', 'Delivery failed', 'Follow-up needed'] as const;
+export type ApplicationStatus = typeof APPLICATION_STATUSES[number];
+export interface ApplicationRecord { id: string; company: string; role: string; status: ApplicationStatus; notes: string; sourceThreadId: string | null; evidence: string | null; history: { status: ApplicationStatus; at: string }[]; updatedAt: string; }
+export interface ApplicationCandidate { sourceId: string; subject: string; suggestedStatus: ApplicationStatus | null; evidence: string; action: string; }
+
 export interface MobileAccount {
   id: string;
   email: string;
@@ -73,6 +78,7 @@ export interface MobileMessage {
 export interface MobileThread {
   id: string;
   accountId: string;
+  applicationCandidate?: ApplicationCandidate | null;
   accountEmail: string;
   accountLabel: string;
   gmailThreadId: string;
@@ -199,16 +205,35 @@ export async function fetchDashboard(view: MailboxView): Promise<{
   }
 }
 
-export async function fetchThreadsByView(view: MailboxView): Promise<MobileThread[]> {
-  if (!isApiConfigured()) return [];
-  const res = await fetch(`${API_BASE_URL}/api/threads?view=${encodeURIComponent(view)}`, {
-    headers: headers(),
-  });
-  if (!res.ok) return [];
+export async function fetchThreadsPage(view: MailboxView, accountId = '', q = '', page = 0, filter = 'All'): Promise<{ threads: MobileThread[]; hasMore: boolean }> {
+  if (!isApiConfigured()) throw new Error('MailPulse is not configured.');
+  const params = new URLSearchParams({ view, accountId, q, filter, page: String(page), limit: '80' });
+  const res = await fetch(`${API_BASE_URL}/api/threads?${params.toString()}`, { headers: headers() });
+  if (!res.ok) throw new Error('Could not load this mailbox. Please retry.');
   const data = await res.json();
-  return data.threads || [];
+  return { threads: data.threads || [], hasMore: Boolean(data.hasMore) };
 }
 
+export async function fetchThreadsByView(view: MailboxView): Promise<MobileThread[]> {
+  return (await fetchThreadsPage(view)).threads;
+}
+
+async function trackerRequest(path: string, init?: RequestInit) {
+  const res = await fetch(`${API_BASE_URL}/api/applications${path}`, { ...init, headers: headers() });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Tracker request failed.');
+  return data;
+}
+export async function fetchApplications(page = 0): Promise<{ applications: ApplicationRecord[]; hasMore: boolean }> {
+  return trackerRequest('?page=' + page);
+}
+export async function saveApplication(draft: Pick<ApplicationRecord, 'company' | 'role' | 'status' | 'notes'>, record?: ApplicationRecord, sourceThreadId?: string): Promise<ApplicationRecord> {
+  const data = await trackerRequest('', { method: record ? 'PATCH' : 'POST', body: JSON.stringify(record ? { ...draft, id: record.id, updatedAt: record.updatedAt } : { ...draft, sourceThreadId: sourceThreadId || null }) });
+  return data.application;
+}
+export async function removeApplication(record: ApplicationRecord): Promise<void> {
+  await trackerRequest('?' + new URLSearchParams({ id: record.id, updatedAt: record.updatedAt }).toString(), { method: 'DELETE' });
+}
 export async function fetchThreadDetail(threadId: string): Promise<MobileThread | null> {
   if (!isApiConfigured()) return null;
   const res = await fetch(`${API_BASE_URL}/api/threads/${encodeURIComponent(threadId)}`, {
@@ -233,9 +258,9 @@ export async function performThreadAction(
   return res.ok;
 }
 
-export async function triggerSync(): Promise<{ ok: boolean; newThreads?: number; error?: string }> {
+export async function triggerSync(automatic = false): Promise<{ ok: boolean; newThreads?: number; error?: string }> {
   if (!isApiConfigured()) return { ok: false, error: 'MailPulse is not connected.' };
-  const res = await fetch(`${API_BASE_URL}/api/sync`, {
+  const res = await fetch(`${API_BASE_URL}/api/sync` + (automatic ? '?automatic=1' : ''), {
     method: 'POST',
     headers: headers(),
   });
@@ -346,9 +371,9 @@ export function buildGoogleCalendarUrl(title: string, dueDate: Date): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export async function registerPushToken(token: string): Promise<void> {
-  if (!isApiConfigured()) return;
-  await fetch(`${API_BASE_URL}/api/push/register`, {
+export async function registerPushToken(token: string): Promise<boolean> {
+  if (!isApiConfigured() || !runtimeAccessKey) return false;
+  const response = await fetch(`${API_BASE_URL}/api/push/register`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
@@ -357,4 +382,5 @@ export async function registerPushToken(token: string): Promise<void> {
       label: 'Android Phone',
     }),
   });
+  return response.ok;
 }

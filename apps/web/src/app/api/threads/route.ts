@@ -1,10 +1,10 @@
-import { EmailThread, MailboxView } from '@mailpulse/shared';
+import { applicationCandidate, EmailThread, MailboxView } from '@mailpulse/shared';
 import { NextRequest, NextResponse } from 'next/server';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
 import { isLiveMode } from '@/lib/env';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-function mapRowToThread(row: Record<string, unknown>): EmailThread {
+function mapRowToThread(row: Record<string, unknown>): EmailThread & { applicationCandidate: ReturnType<typeof applicationCandidate> } {
   const rawAcc = row.email_accounts as
     | { email: string; label: string; color: string }
     | { email: string; label: string; color: string }[];
@@ -18,6 +18,7 @@ function mapRowToThread(row: Record<string, unknown>): EmailThread {
     accountColor: account?.color || '#52525b',
     gmailThreadId: String(row.gmail_thread_id),
     subject: String(row.subject || '(No subject)'),
+    applicationCandidate: applicationCandidate(String(row.id), String(row.subject || ''), String(row.snippet || '')),
     snippet: String(row.snippet || ''),
     fromName: String(row.from_name || ''),
     fromEmail: String(row.from_email || ''),
@@ -55,14 +56,19 @@ export async function GET(req: NextRequest) {
   const rawLimit = Number(req.nextUrl.searchParams.get('limit') || '500');
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 1000) : 500;
 
+  const pageRaw = Number(req.nextUrl.searchParams.get('page') || '0');
+  const page = Number.isInteger(pageRaw) && pageRaw >= 0 && pageRaw <= 9999 ? pageRaw : 0;
+  const first = page * limit;
   const supabase = getSupabaseAdmin();
   let query = supabase
     .from('email_threads')
     .select('*, email_accounts!inner(email, label, color)')
-    .eq('is_trashed', false)
-    .limit(limit);
+    .eq('is_trashed', false);
 
   if (accountId) query = query.eq('account_id', accountId);
+  const filter = req.nextUrl.searchParams.get('filter');
+  if (filter === 'Unread') query = query.eq('is_unread', true);
+  if (filter === 'Files') query = query.eq('has_attachments', true);
   if (['unified', 'priority', 'jobs', 'work'].includes(view)) {
     query = query.or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
   }
@@ -104,11 +110,11 @@ export async function GET(req: NextRequest) {
     query = query.eq('is_archived', false).order('last_message_at', { ascending: false });
   }
 
-  const { data, error } = await query;
+  const { data, error } = await query.order('id', { ascending: true }).range(first, first + limit);
   if (error) {
     return NextResponse.json({ error: 'Could not load cached threads.' }, { status: 500 });
   }
 
-  const threads = (data || []).map((row) => mapRowToThread(row as Record<string, unknown>));
-  return NextResponse.json({ mode: 'live', threads }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const threads = (data || []).slice(0, limit).map((row) => mapRowToThread(row as Record<string, unknown>));
+  return NextResponse.json({ mode: 'live', threads, hasMore: (data || []).length > limit }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

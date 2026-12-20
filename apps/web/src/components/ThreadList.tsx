@@ -26,7 +26,7 @@ export function ThreadList({
   return (
     <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[400px] xl:w-[460px] shrink-0">
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-xl font-semibold">{title}</h2>
         <span className="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
           {threads.length}
         </span>
@@ -112,12 +112,12 @@ export function ThreadList({
                       {cat.label}
                     </span>
                   )}
-                  <span className="truncate">{thread.accountLabel}</span>
+                  <span className="min-w-0 break-all font-medium text-ink" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
                   {thread.hasAttachments && <Paperclip className="h-3.5 w-3.5" />}
                   {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 
                   <div
-                    className="ml-auto flex items-center gap-1.5 opacity-100 sm:opacity-70 sm:group-hover:opacity-100 transition"
+                    className="ml-auto flex items-center gap-1.5 opacity-100 transition"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -125,7 +125,7 @@ export function ThreadList({
                         onQuickAction(thread.id, thread.isStarred ? 'unstar' : 'star')
                       }
                       title={thread.isStarred ? 'Unstar' : 'Star'}
-                      className="rounded-md p-1.5 hover:bg-panel"
+                      className="icon-button"
                     >
                       <Star
                         className={`h-4 w-4 ${
@@ -136,7 +136,7 @@ export function ThreadList({
                     <button
                       onClick={() => onQuickAction(thread.id, 'archive')}
                       title="Archive"
-                      className="rounded-md p-1.5 text-muted hover:bg-panel hover:text-ink"
+                      className="icon-button"
                     >
                       <Archive className="h-4 w-4" />
                     </button>

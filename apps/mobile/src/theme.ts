@@ -8,6 +8,10 @@ export interface ThemeColors {
   accent: string;
   accentText: string;
   overlay: string;
+  control: string;
+  accentSoft: string;
+  danger: string;
+  success: string;
 }
 
 export const lightColors: ThemeColors = {
@@ -16,9 +20,13 @@ export const lightColors: ThemeColors = {
   elevated: '#f4f4f5',
   line: '#e4e4e7',
   ink: '#18181b',
-  muted: '#71717a',
-  accent: '#18181b',
+  muted: '#52525b',
+  accent: '#1d4ed8',
   accentText: '#ffffff',
+  control: '#71717a',
+  accentSoft: '#dbeafe',
+  danger: '#b91c1c',
+  success: '#166534',
   overlay: 'rgba(0, 0, 0, 0.35)',
 };
 
@@ -29,8 +37,12 @@ export const darkColors: ThemeColors = {
   line: '#2e2e33',
   ink: '#f4f4f5',
   muted: '#a1a1aa',
-  accent: '#f4f4f5',
-  accentText: '#18181b',
+  accent: '#93c5fd',
+  accentText: '#172554',
+  control: '#71717a',
+  accentSoft: '#1e3a5f',
+  danger: '#fca5a5',
+  success: '#86efac',
   overlay: 'rgba(0, 0, 0, 0.6)',
 };
 

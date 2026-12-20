@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
+  Animated, Alert, AppState,
   FlatList,
   Linking,
   Modal,
@@ -27,7 +27,7 @@ import {
   EmailCategory,
   fetchDashboard,
   fetchThreadDetail,
-  fetchThreadsByView,
+  fetchThreadsPage, ApplicationCandidate,
   MailboxView,
   MobileAccount,
   MobileEvent,
@@ -53,7 +53,10 @@ import {
   ThemeColors,
 } from './src/theme';
 
-type ActiveView = MailboxView | 'reminders';
+import { accountColors, accountColor, distinctThreads, reminderGroup, replyAddress } from './src/mailbox';
+import { ApplicationsPanel } from './src/ApplicationsPanel';
+
+type ActiveView = MailboxView | 'reminders' | 'applications';
 
 const VIEW_TITLES: Record<ActiveView, string> = {
   priority: 'Important',
@@ -63,6 +66,7 @@ const VIEW_TITLES: Record<ActiveView, string> = {
   starred: 'Starred',
   snoozed: 'Snoozed',
   archived: 'Archived',
+  applications: 'Applications',
   reminders: 'Reminders',
 };
 
@@ -78,6 +82,7 @@ const NAV_ITEMS: {
   { id: 'starred', label: 'Starred', icon: 'star' },
   { id: 'snoozed', label: 'Snoozed', icon: 'clock' },
   { id: 'archived', label: 'Archived', icon: 'archive' },
+  { id: 'applications', label: 'Tracker', icon: 'check-square' },
   { id: 'reminders', label: 'Reminders', icon: 'calendar' },
 ];
 
@@ -97,8 +102,20 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<ActiveView>('unified');
   const [selectedAccountId, setSelectedAccountId] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [candidate, setCandidate] = useState<ApplicationCandidate | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [filter, setFilter] = useState('All');
+  const [revision, refresh] = React.useReducer((v: number) => v + 1, 0);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [paging, setPaging] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const session = useRef(0);
+  const request = useRef(0);
+  const [loadedKey, setLoadedKey] = useState('');
+  const queryKey = JSON.stringify([activeView, selectedAccountId, searchQuery, filter]);
 
   const [connected, setConnected] = useState(false);
   const [needsKey, setNeedsKey] = useState(false);
@@ -115,7 +132,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const syncBusy = useRef(false);
   const [loadingBody, setLoadingBody] = useState(false);
-  const [loadingView, setLoadingView] = useState(false);
+
 
   // Drawers & Modals
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -172,74 +189,90 @@ export default function App() {
     }).start(() => setDrawerOpen(false));
   };
 
-  const loadAll = useCallback(
-    async (viewOverride?: ActiveView) => {
-      const targetView = viewOverride ?? activeView;
-      const mailView: MailboxView = targetView === 'reminders' ? 'unified' : targetView;
-      const data = await fetchDashboard('unified');
-      setConnected(data.connected);
-      setNeedsKey(Boolean(data.needsKey));
-      setAccounts(data.accounts);
-      setInboxThreads(data.threads);
-      setReminders(data.reminders);
-      setRules(data.rules);
-
-      if (data.connected) {
-        setAuthError('');
-        if (!fromAccountId && data.accounts[0]) {
-          setFromAccountId(data.accounts[0].id);
-        }
-        if (mailView === 'unified') {
-          setThreads(data.threads);
-        } else {
-          const list = await fetchThreadsByView(mailView);
-          setThreads(list);
-        }
-      }
-      return data.connected;
-    },
-    [activeView, fromAccountId]
-  );
-
-  useEffect(() => {
-    void loadAll();
-    void setupAndroidPushNotifications();
+  const loadAll = useCallback(async () => {
+    const token = session.current;
+    const data = await fetchDashboard('unified');
+    if (token !== session.current) return false;
+    if (!data.connected && !data.needsKey) { setOffline(true); return false; }
+    setOffline(false);
+    setConnected(data.connected);
+    setNeedsKey(Boolean(data.needsKey));
+    setAccounts(data.accounts);
+    setInboxThreads(data.threads);
+    setReminders(data.reminders);
+    setRules(data.rules);
+    if (data.needsKey) {
+      setThreads([]); setSelected(null); setComposeOpen(false); setAccountsOpen(false);
+      setRulesOpen(false); setPicker(false); setDrawerOpen(false); setCandidate(null);
+    } else {
+      setSelectedAccountId(id => data.accounts.some(a => a.id === id) ? id : '');
+      refresh();
+    }
+    return data.connected;
   }, []);
 
-  const switchView = async (view: ActiveView) => {
-    setActiveView(view);
-    setSelected(null);
-    closeDrawer();
-    if (view === 'reminders') return;
-    setLoadingView(true);
+  useEffect(() => { void loadAll(); }, [loadAll]);
+
+  const readPage = useCallback(async (index: number) => {
+    if (!connected || activeView === 'reminders' || activeView === 'applications') return;
+    const id = ++request.current;
+    setFailed(false);
+
+    setPaging(index > 0);
     try {
-      const list = view === 'unified' ? inboxThreads : await fetchThreadsByView(view);
-      setThreads(list);
+      const result = await fetchThreadsPage(activeView, selectedAccountId, searchQuery.trim(), index, filter);
+      if (id !== request.current) return;
+      setThreads(prev => index ? distinctThreads(prev, result.threads) : result.threads);
+      setPage(index); setHasMore(result.hasMore); setLoadedKey(queryKey);
+    } catch {
+      if (id === request.current) setFailed(true);
     } finally {
-      setLoadingView(false);
+      if (id === request.current) { setPaging(false); }
     }
+  }, [connected, activeView, selectedAccountId, searchQuery, filter, queryKey]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void readPage(0), searchQuery ? 300 : 0);
+    return () => { clearTimeout(timer); request.current++; };
+  }, [readPage, revision, searchQuery]);
+
+  const switchView = (view: ActiveView) => {
+    setActiveView(view); setSelected(null); setSearchQuery(''); setFilter('All');
+    if (view !== 'applications') setCandidate(null);
+    if (drawerOpen) closeDrawer();
   };
 
   // Both refresh controls read Gmail first, not just the local metadata cache.
-  const handleSync = async (pull = false) => {
+  const handleSync = async (pull = false, automatic = false) => {
     if (!connected || syncBusy.current) return;
     syncBusy.current = true;
     setSyncing(true);
     if (pull) setRefreshing(true);
     try {
-      const result = await triggerSync();
+      const token = session.current;
+      const result = await triggerSync(automatic);
+      if (token !== session.current) return;
       const reloaded = await loadAll();
-      showToast(!reloaded ? 'Could not reload inbox. Refresh to retry.' :
+      if (!automatic || !result.ok) showToast(!reloaded ? 'Could not reload inbox. Refresh to retry.' :
         result.ok ? `Gmail checked · ${result.newThreads ?? 0} new thread(s)` :
         result.error || 'Sync incomplete. Check Accounts.');
     } catch {
-      showToast('Could not sync now. Check your connection.');
+      setOffline(true);
+      if (!automatic) showToast('Could not sync now. Check your connection.');
     } finally {
       setSyncing(false);
       setRefreshing(false);
       syncBusy.current = false;
     }
   };
+  useEffect(() => {
+    if (!connected) return;
+    const check = () => { if (AppState.currentState === 'active') void handleSync(false, true); };
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    const timer = setInterval(check, 120000);
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [connected, loadAll]);
+
   const onRefresh = async () => {
     if (!connected) {
       setRefreshing(true);
@@ -258,7 +291,8 @@ export default function App() {
       setAuthError('Invalid access key');
       return;
     }
-    setConnected(data.connected);
+    if (!data.connected) { setAuthError('Could not reach MailPulse. Try again.'); return; }
+    setOffline(false); setConnected(data.connected);
     setNeedsKey(false);
     setAccounts(data.accounts);
     setInboxThreads(data.threads);
@@ -271,6 +305,10 @@ export default function App() {
 
   const handleLock = () => {
     closeDrawer();
+    session.current++; request.current++;
+    setLoadedKey(''); setSelectedAccountId(''); setActiveView('unified');
+    setFilter('All'); setSearchQuery(''); setRules([]); setCandidate(null);
+    setTo(''); setCc(''); setBody(''); setSubject(''); setQuickReply(''); setRemTitle('');
     setRuntimeAccessKey('');
     setConnected(false);
     setNeedsKey(true);
@@ -285,22 +323,24 @@ export default function App() {
     setSelected(thread);
     setQuickReply('');
 
-    if (thread.isUnread) {
+    if (thread.isUnread && await performThreadAction(thread.id, 'read').catch(() => false)) {
+      setSelected(prev => prev?.id === thread.id ? {...prev, isUnread: false} : prev);
       setThreads((prev) =>
         prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
       );
       setInboxThreads((prev) =>
         prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
       );
-      void performThreadAction(thread.id, 'read');
+
     }
 
     if (!thread.messages?.length) {
       setLoadingBody(true);
       try {
-        const full = await fetchThreadDetail(thread.id);
+        const full = await fetchThreadDetail(thread.id).catch(() => null);
+        if (!full) showToast('Could not load the full message. Showing preview.');
         if (full) {
-          setSelected(full);
+          setSelected(prev => prev?.id === thread.id ? full : prev);
           setThreads((prev) => prev.map((t) => (t.id === full.id ? full : t)));
           setInboxThreads((prev) => prev.map((t) => (t.id === full.id ? full : t)));
         }
@@ -315,6 +355,10 @@ export default function App() {
     action: ThreadAction,
     snoozedUntil?: string
   ) => {
+    const token = session.current;
+    const ok = await performThreadAction(threadId, action, snoozedUntil).catch(() => false);
+    if (token !== session.current) return;
+    if (!ok) { showToast('Change not confirmed. Please retry.'); return; }
     const patch = (t: MobileThread): MobileThread => {
       if (t.id !== threadId) return t;
       switch (action) {
@@ -351,7 +395,7 @@ export default function App() {
       if (selected?.id === threadId) setSelected((prev) => (prev ? patch(prev) : null));
     }
 
-    await performThreadAction(threadId, action, snoozedUntil);
+    refresh();
 
     const toastMap: Record<ThreadAction, string> = {
       archive: 'Archived',
@@ -375,7 +419,7 @@ export default function App() {
     threadId?: string;
   }) => {
     closeDrawer();
-    setFromAccountId(opts?.accountId || accounts[0]?.id || '');
+    setFromAccountId(opts?.accountId || selectedAccountId || accounts[0]?.id || '');
     setTo(opts?.to || '');
     setCc('');
     setSubject(opts?.subject || '');
@@ -410,6 +454,8 @@ export default function App() {
       } else {
         showToast(res.error || 'Failed to send');
       }
+    } catch {
+      showToast('Send unconfirmed. Check Sent before retrying.');
     } finally {
       setSending(false);
     }
@@ -417,11 +463,12 @@ export default function App() {
 
   const handleQuickReply = async () => {
     if (!selected || !quickReply.trim()) return;
+    if (!replyAddress(selected)) { showToast('Choose a recipient in Full editor.'); return; }
     setSending(true);
     try {
       const res = await sendMail({
         accountId: selected.accountId,
-        to: selected.fromEmail,
+        to: replyAddress(selected),
         subject: selected.subject.startsWith('Re:')
           ? selected.subject
           : `Re: ${selected.subject}`,
@@ -434,6 +481,8 @@ export default function App() {
       } else {
         showToast(res.error || 'Reply failed');
       }
+    } catch {
+      showToast('Send unconfirmed. Check Sent before retrying.');
     } finally {
       setSending(false);
     }
@@ -481,7 +530,7 @@ export default function App() {
 
   const handleDeleteReminder = async (id: string) => {
     if (await deleteReminder(id)) setReminders((prev) => prev.filter((r) => r.id !== id));
-    else showToast('Could not delete reminder');
+    else return showToast('Could not delete reminder');
     showToast('Reminder deleted');
   };
 
@@ -505,13 +554,15 @@ export default function App() {
   };
 
   const handleDeleteRule = async (id: string) => {
+    if (!await deleteRule(id).catch(() => false)) return showToast('Could not remove rule');
     setRules((prev) => prev.filter((r) => r.id !== id));
-    await deleteRule(id);
+
     showToast('Rule removed');
   };
 
   const handleDisconnectAccount = async (id: string) => {
-    const ok = await disconnectAccount(id);
+    const ok = await disconnectAccount(id).catch(() => false);
+    if (!ok) return showToast('Could not disconnect account');
     if (ok) {
       setAccounts((prev) => prev.filter((a) => a.id !== id));
       setThreads((prev) => prev.filter((t) => t.accountId !== id));
@@ -523,38 +574,25 @@ export default function App() {
 
   // Sidebar live counts
   const counts = useMemo<Partial<Record<ActiveView, number>>>(() => {
+    const scoped = inboxThreads.filter(t => !selectedAccountId || t.accountId === selectedAccountId);
     return {
-      priority: inboxThreads.filter((t) => t.priorityTier !== 'NORMAL').length || undefined,
-      unified: inboxThreads.filter((t) => t.isUnread).length || undefined,
+      priority: scoped.filter((t) => t.priorityTier !== 'NORMAL').length || undefined,
+      unified: scoped.filter((t) => t.isUnread).length || undefined,
       jobs:
-        inboxThreads.filter((t) => t.category === 'INTERVIEW' || t.category === 'JOB')
+        scoped.filter((t) => t.category === 'INTERVIEW' || t.category === 'JOB')
           .length || undefined,
       work:
-        inboxThreads.filter((t) => t.category === 'WORK' || t.category === 'CLIENT')
+        scoped.filter((t) => t.category === 'WORK' || t.category === 'CLIENT')
           .length || undefined,
       reminders: reminders.filter((r) => !r.completed).length || undefined,
     };
-  }, [inboxThreads, reminders]);
+  }, [inboxThreads, reminders, selectedAccountId]);
 
   // Filtered threads by account + search
-  const visibleThreads = useMemo(() => {
-    let list = threads;
-    if (selectedAccountId) {
-      list = list.filter((t) => t.accountId === selectedAccountId);
-    }
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter((t) =>
-        `${t.subject} ${t.fromName} ${t.fromEmail} ${t.snippet} ${t.accountEmail}`
-          .toLowerCase()
-          .includes(q)
-      );
-    }
-    return list;
-  }, [threads, selectedAccountId, searchQuery]);
-
+  const visibleThreads = loadedKey === queryKey ? threads : [];
+  const dot = (id: string) => accountColors[accounts.findIndex(a => a.id === id) % accountColors.length] || accountColor(id);
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
-  const pendingReminders = reminders.filter((r) => !r.completed);
+  const pendingReminders = reminders.filter((r) => !r.completed).sort((a,b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const completedReminders = reminders.filter((r) => r.completed);
 
   const selectedMessages = selected
@@ -580,70 +618,17 @@ export default function App() {
       <SafeAreaView style={styles.root}>
         <StatusBar style={darkMode ? 'light' : 'dark'} />
 
-        {/* Header Bar (matches laptop web app) */}
         <View style={styles.header}>
-          <View style={styles.rowCenter}>
-            {connected && (
-              <Pressable onPress={openDrawer} style={styles.iconBtn} hitSlop={8}>
-                <Feather name="menu" size={20} color={c.ink} />
-              </Pressable>
-            )}
-            <Feather name="mail" size={16} color={c.ink} />
-            <Text style={styles.brand}>MailPulse</Text>
-          </View>
-
-          {connected && (
-            <View style={styles.rowCenter}>
-              <Pressable
-                onPress={() => {
-                  setSearchOpen((v) => !v);
-                  if (searchOpen) setSearchQuery('');
-                }}
-                style={styles.iconBtn}
-                hitSlop={6}
-              >
-                <Feather name={searchOpen ? 'x' : 'search'} size={18} color={c.muted} />
-              </Pressable>
-              <Pressable onPress={() => void handleSync()} style={styles.iconBtn} hitSlop={6}>
-                {syncing ? (
-                  <ActivityIndicator size="small" color={c.ink} />
-                ) : (
-                  <Feather name="refresh-cw" size={17} color={c.muted} />
-                )}
-              </Pressable>
-              <Pressable onPress={() => setDarkMode((v) => !v)} style={styles.iconBtn} hitSlop={6}>
-                <Feather name={darkMode ? 'sun' : 'moon'} size={18} color={c.muted} />
-              </Pressable>
-              <Pressable
-                onPress={() => openCompose()}
-                disabled={accounts.length === 0}
-                style={[styles.composeIconBtn, accounts.length === 0 && { opacity: 0.35 }]}
-              >
-                <Feather name="edit" size={15} color={c.accentText} />
-              </Pressable>
-            </View>
-          )}
+          {connected && <Pressable accessibilityLabel="Open navigation" style={styles.iconBtn} onPress={openDrawer}><Feather name="menu" size={22} color={c.ink}/></Pressable>}
+          <Text style={[styles.brand,{color:c.accent, flex:1, marginLeft:10}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
+          {connected && <Pressable accessibilityLabel="Refresh Gmail" style={styles.iconBtn} disabled={syncing} onPress={() => void handleSync()}>
+            {syncing ? <ActivityIndicator color={c.accent}/> : <Feather name="refresh-cw" size={20} color={c.accent}/>}
+          </Pressable>}
+          <Pressable accessibilityLabel="Toggle dark mode" style={[styles.iconBtn,{marginLeft:8}]} onPress={() => setDarkMode(v=>!v)}>
+            <Feather name={darkMode ? 'sun' : 'moon'} size={20} color={c.ink}/>
+          </Pressable>
         </View>
-
-        {/* Expandable Search Bar */}
-        {connected && searchOpen && activeView !== 'reminders' && (
-          <View style={styles.searchBar}>
-            <Feather name="search" size={14} color={c.muted} />
-            <TextInput
-              autoFocus
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search mail…"
-              placeholderTextColor={c.muted}
-              style={styles.searchInput}
-            />
-            {searchQuery.length > 0 && (
-              <Pressable onPress={() => setSearchQuery('')}>
-                <Feather name="x-circle" size={15} color={c.muted} />
-              </Pressable>
-            )}
-          </View>
-        )}
+        {offline && <Text style={{padding:8, color:c.danger}}>Connection lost. Refresh to retry.</Text>}
 
         {/* Main Content */}
         {!connected ? (
@@ -657,7 +642,7 @@ export default function App() {
               </View>
               <Text style={styles.emptyDesc}>
                 {needsKey
-                  ? 'Enter your MailPulse access key to open your 4 synced Gmail accounts.'
+                  ? 'Enter your MailPulse access key to open your Gmail accounts.'
                   : 'Connect your real Gmail accounts on the web app first, then pull to refresh.'}
               </Text>
               {needsKey && (
@@ -687,6 +672,9 @@ export default function App() {
               )}
             </View>
           </View>
+        ) : activeView === 'applications' ? (
+          <ApplicationsPanel c={c} candidate={candidate} clear={() => setCandidate(null)}
+            followUp={title => { setRemTitle(title); switchView('reminders'); }}/>
         ) : activeView === 'reminders' ? (
           <ScrollView
             style={{ flex: 1 }}
@@ -765,7 +753,7 @@ export default function App() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.cardSubject}>{rem.title}</Text>
                       <Text style={styles.meta}>
-                        {formatFullTimestamp(rem.dueAt)}
+                        {reminderGroup(rem.dueAt, rem.completed)} · {formatFullTimestamp(rem.dueAt)}
                         {rem.accountEmail ? ` · ${rem.accountEmail}` : ''}
                       </Text>
                       <View style={[styles.rowCenter, { marginTop: 10, gap: 8, flexWrap: 'wrap' }]}>
@@ -832,29 +820,42 @@ export default function App() {
           </ScrollView>
         ) : (
           <View style={{ flex: 1 }}>
-            {/* Current Stream Header + Account Filter Pill */}
-            <View style={styles.listHeader}>
-              <View style={styles.rowCenter}>
+            <View style={{padding:14,gap:10,backgroundColor:c.panel}}>
+              <View style={styles.rowBetween}>
                 <Text style={styles.viewTitle}>{VIEW_TITLES[activeView]}</Text>
-                {selectedAccount && (
-                  <Pressable
-                    onPress={() => setSelectedAccountId('')}
-                    style={styles.filterPill}
-                  >
-                    <Text style={styles.filterPillText}>{selectedAccount.label} ×</Text>
-                  </Pressable>
-                )}
+                <Pressable style={[styles.primaryBtn,styles.rowCenter,{gap:6}]} onPress={() => openCompose()} disabled={!accounts.length}>
+                  <Feather name="edit" size={17} color={c.accentText}/><Text style={styles.primaryBtnText}>Compose</Text>
+                </Pressable>
               </View>
-              <Text style={styles.metaCount}>{visibleThreads.length}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.accountBar}>
+                {selectedAccount ? <View style={[styles.accountDot,{backgroundColor:dot(selectedAccount.id)}]}/> : <Feather name="layers" size={19} color={c.accent}/>}
+                <View style={{flex:1}}>
+                  <Text style={styles.address}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
+                  <Text style={styles.meta}>{selectedAccount?.syncStatus === 'error' ? 'Sync needs attention' : selectedAccount?.lastSyncedAt ? 'Synced ' + formatRelativeTime(selectedAccount.lastSyncedAt) : 'Tap to switch mailbox'}</Text>
+                </View>
+                <Feather name="chevron-down" size={21} color={c.accent}/>
+              </Pressable>
+              <View style={styles.searchBar}>
+                <Feather name="search" size={18} color={c.muted}/>
+                <TextInput style={styles.searchInput} value={searchQuery} onChangeText={setSearchQuery} placeholder="Search sender, subject or text" placeholderTextColor={c.muted} maxLength={160}/>
+                {!!searchQuery && <Pressable accessibilityLabel="Clear search" onPress={()=>setSearchQuery('')}><Feather name="x-circle" size={22} color={c.ink}/></Pressable>}
+              </View>
+              <View style={styles.chipRow}>
+                {['All','Unread','Files'].map(f => <Pressable key={f} accessibilityState={{selected:f===filter}} onPress={()=>setFilter(f)} style={[styles.chip,{flex:1},filter===f && styles.chipActive]}>
+                  <Text style={[styles.chipText,filter===f && styles.chipTextActive]}>{f}</Text>
+                </Pressable>)}
+              </View>
             </View>
-
-            {loadingView ? (
+            {failed && <Pressable style={styles.secondaryBtn} onPress={()=>void readPage(0)}><Text style={{color:c.danger}}>Mail couldn’t reload · Retry</Text></Pressable>}
+            {(loadedKey !== queryKey && !failed) ? (
               <View style={styles.emptyWrap}>
                 <ActivityIndicator color={c.ink} />
               </View>
             ) : (
               <FlatList
                 data={visibleThreads}
+                key={queryKey}
+                ListFooterComponent={hasMore && loadedKey === queryKey ? <Pressable disabled={paging} style={[styles.secondaryBtn,{alignSelf:'center',margin:14}]} onPress={()=>void readPage(page+1)}><Text style={styles.secondaryBtnText}>{paging ? 'Loading…' : 'Load more mail'}</Text></Pressable> : null}
                 keyExtractor={(item) => item.id}
                 refreshControl={
                   <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink} />
@@ -874,7 +875,7 @@ export default function App() {
                   </View>
                 }
                 renderItem={({ item }) => (
-                  <Pressable style={styles.threadRow} onPress={() => void openThread(item)}>
+                  <Pressable style={[styles.threadRow,{borderLeftWidth:4,borderLeftColor:dot(item.accountId)}]} onPress={() => void openThread(item)}>
                     <View style={styles.rowBetween}>
                       <View style={[styles.rowCenter, { flex: 1, gap: 6 }]}>
                         {item.isUnread && <View style={styles.unreadDot} />}
@@ -907,6 +908,7 @@ export default function App() {
                       {item.snippet}
                     </Text>
 
+                    <Text style={[styles.address,{fontSize:13,marginTop:7}]}>{item.accountEmail}</Text>
                     <View style={styles.threadFooter}>
                       <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap', flex: 1 }]}>
                         {item.priorityTier === 'P1' && (
@@ -915,7 +917,7 @@ export default function App() {
                         {item.category !== 'GENERAL' && (
                           <Text style={styles.catBadge}>{categoryLabel(item.category)}</Text>
                         )}
-                        <Text style={styles.metaInline}>{item.accountLabel}</Text>
+
                         {item.hasAttachments ? (
                           <Feather name="paperclip" size={11} color={c.muted} />
                         ) : null}
@@ -956,6 +958,37 @@ export default function App() {
             )}
           </View>
         )}
+
+        {connected && <View style={[styles.rowBetween,{backgroundColor:c.panel,borderTopWidth:1,borderColor:c.line}]}>
+          {(['unified','priority','applications','reminders'] as const).map(id => {
+            const tab = NAV_ITEMS.find(n=>n.id===id)!;
+            const active = id===activeView;
+            const color = active ? c.accent : c.muted;
+            return <Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:active}} onPress={()=>switchView(id)}
+              style={{flex:1,alignItems:'center',paddingVertical:10,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
+              <Feather name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:12,fontWeight:'600'}}>{tab.label}</Text>
+            </Pressable>;
+          })}
+        </View>}
+        <Modal visible={picker} transparent animationType="fade" onRequestClose={()=>setPicker(false)}>
+          <View style={styles.modalBackdrop}>
+            <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={()=>setPicker(false)}/>
+            <View style={[styles.sheetCard,{maxHeight:'85%',gap:10}]}>
+              <Text style={styles.viewTitle}>Switch mailbox</Text>
+              <ScrollView>
+                {[{id:'',email:'All accounts',lastSyncedAt:null},...accounts].map(a =>
+                  <Pressable key={a.id} style={[styles.accountBar,{marginVertical:4,backgroundColor:selectedAccountId===a.id?c.accentSoft:c.panel}]}
+                    onPress={()=>{setSelectedAccountId(a.id);setPicker(false);setSearchQuery('');}}>
+                    <View style={[styles.accountDot,{backgroundColor:a.id?dot(a.id):c.accent}]}/>
+                    <View style={{flex:1}}><Text style={styles.address}>{a.email}</Text>
+                    {a.lastSyncedAt && <Text style={styles.meta}>Synced {formatRelativeTime(a.lastSyncedAt)}</Text>}</View>
+                    {selectedAccountId===a.id && <Feather name="check" color={c.accent} size={21}/>}
+                  </Pressable>)}
+              </ScrollView>
+              <Pressable style={styles.primaryBtnFull} onPress={()=>{setPicker(false);setAccountsOpen(true);}}><Text style={styles.primaryBtnText}>Manage accounts</Text></Pressable>
+            </View>
+          </View>
+        </Modal>
 
         {/* Slide-out Sidebar Drawer (matches laptop sidebar) */}
         {drawerOpen && (
@@ -1057,12 +1090,13 @@ export default function App() {
                       <Pressable
                         key={acc.id}
                         onPress={() => {
-                          setSelectedAccountId(active ? '' : acc.id);
+                          setSelectedAccountId(acc.id);
+                          switchView('unified');
                           closeDrawer();
                         }}
                         style={[styles.drawerItem, active && styles.drawerItemActive]}
                       >
-                        <View style={[styles.accountDot, { backgroundColor: c.muted }]} />
+                        <View style={[styles.accountDot, { backgroundColor: dot(acc.id) }]} />
                         <View style={{ flex: 1 }}>
                           <Text
                             style={[
@@ -1073,7 +1107,7 @@ export default function App() {
                           >
                             {acc.label}
                           </Text>
-                          <Text style={styles.accountEmailSub} numberOfLines={1}>
+                          <Text style={styles.accountEmailSub}>
                             {acc.email}
                           </Text>
                         </View>
@@ -1110,70 +1144,24 @@ export default function App() {
           onRequestClose={() => setSelected(null)}
         >
           <SafeAreaView style={styles.root}>
-            <View style={styles.header}>
-              <Pressable
-                onPress={() => setSelected(null)}
-                style={[styles.rowCenter, { gap: 4 }]}
-              >
-                <Feather name="arrow-left" size={18} color={c.ink} />
-                <Text style={{ color: c.ink, fontSize: 13, fontWeight: '500' }}>Back</Text>
-              </Pressable>
-
-              {selected && (
-                <View style={[styles.rowCenter, { gap: 12 }]}>
-                  <Pressable
-                    hitSlop={6}
-                    onPress={() =>
-                      void handleAction(
-                        selected.id,
-                        selected.isArchived ? 'unarchive' : 'archive'
-                      )
-                    }
-                  >
-                    <Feather name="archive" size={17} color={c.muted} />
-                  </Pressable>
-                  <Pressable
-                    hitSlop={6}
-                    onPress={() =>
-                      void handleAction(
-                        selected.id,
-                        selected.isStarred ? 'unstar' : 'star'
-                      )
-                    }
-                  >
-                    <Feather
-                      name="star"
-                      size={17}
-                      color={selected.isStarred ? c.ink : c.muted}
-                    />
-                  </Pressable>
-                  <Pressable
-                    hitSlop={6}
-                    onPress={() =>
-                      void handleAction(
-                        selected.id,
-                        selected.isUnread ? 'read' : 'unread'
-                      )
-                    }
-                  >
-                    <Feather
-                      name={selected.isUnread ? 'mail' : 'check-square'}
-                      size={17}
-                      color={c.muted}
-                    />
-                  </Pressable>
-                  <Pressable hitSlop={6} onPress={() => setSnoozeOpen(true)}>
-                    <Feather name="clock" size={17} color={c.muted} />
-                  </Pressable>
-                  <Pressable
-                    hitSlop={6}
-                    onPress={() => void handleAction(selected.id, 'trash')}
-                  >
-                    <Feather name="trash-2" size={17} color={c.muted} />
-                  </Pressable>
-                </View>
-              )}
-            </View>
+            {selected && <>
+              <View style={styles.header}>
+                <Pressable style={styles.secondaryBtn} onPress={()=>setSelected(null)}><Text style={styles.secondaryBtnText}>‹ Back</Text></Pressable>
+                <View style={{flex:1,marginLeft:12}}><Text style={styles.meta}>Mailbox</Text><Text style={styles.address}>{selected.accountEmail}</Text></View>
+              </View>
+              <View><ScrollView horizontal contentContainerStyle={{padding:10,gap:8}}>
+                {([ [selected.isArchived?'unarchive':'archive',selected.isArchived?'Restore':'Archive'],
+                    [selected.isStarred?'unstar':'star',selected.isStarred?'Unstar':'Star'],
+                    [selected.isUnread?'read':'unread',selected.isUnread?'Mark read':'Mark unread'],
+                    [selected.snoozedUntil?'unsnooze':'snooze',selected.snoozedUntil?'Unsnooze':'Snooze'],
+                    ['trash','Trash']] as [ThreadAction,string][]).map(([action,label])=>
+                  <Pressable key={action} style={styles.secondaryBtn} onPress={()=>{
+                    if (action==='trash') Alert.alert('Move to trash?',selected.subject,[{text:'Cancel'},{text:'Trash',style:'destructive',onPress:()=>void handleAction(selected.id,action)}]);
+                    else if (action==='snooze') setSnoozeOpen(true);
+                    else void handleAction(selected.id,action);
+                  }}><Text style={[styles.secondaryBtnText,action==='trash' && {color:c.danger}]}>{label}</Text></Pressable>)}
+              </ScrollView></View>
+            </>}
 
             {selected && (
               <ScrollView contentContainerStyle={styles.detailPad}>
@@ -1184,7 +1172,7 @@ export default function App() {
                   {selected.category !== 'GENERAL' && (
                     <Text style={styles.catBadge}>{categoryLabel(selected.category)}</Text>
                   )}
-                  <Text style={styles.metaInline}>{selected.accountEmail}</Text>
+
                 </View>
 
                 <Text style={styles.detailTitle}>{selected.subject}</Text>
@@ -1195,6 +1183,9 @@ export default function App() {
                   </Text>
                 )}
 
+                {selected.applicationCandidate && <Pressable style={styles.secondaryBtn} onPress={()=>{setCandidate(selected.applicationCandidate || null);switchView('applications');}}>
+                  <Text style={styles.secondaryBtnText}>Track application</Text>
+                </Pressable>}
                 {/* Reply / Forward row */}
                 <View style={[styles.rowCenter, { gap: 8 }]}>
                   <Pressable
@@ -1202,7 +1193,7 @@ export default function App() {
                     onPress={() =>
                       openCompose({
                         accountId: selected.accountId,
-                        to: selected.fromEmail,
+                        to: replyAddress(selected),
                         subject: selected.subject.startsWith('Re:')
                           ? selected.subject
                           : `Re: ${selected.subject}`,
@@ -1342,6 +1333,7 @@ export default function App() {
                 {/* Quick Reply Box */}
                 <View style={styles.card}>
                   <Text style={styles.meta}>Reply from {selected.accountEmail}</Text>
+                  <Text style={styles.address}>To {replyAddress(selected) || 'Choose recipient in Full editor'}</Text>
                   <TextInput
                     value={quickReply}
                     onChangeText={setQuickReply}
@@ -1358,7 +1350,7 @@ export default function App() {
                       onPress={() =>
                         openCompose({
                           accountId: selected.accountId,
-                          to: selected.fromEmail,
+                          to: replyAddress(selected),
                           subject: selected.subject.startsWith('Re:')
                             ? selected.subject
                             : `Re: ${selected.subject}`,
@@ -1385,6 +1377,7 @@ export default function App() {
                 </View>
               </ScrollView>
             )}
+            {toast && <View pointerEvents="none" style={styles.toast}><Text style={styles.toastText}>{toast}</Text></View>}
           </SafeAreaView>
         </Modal>
 
@@ -1445,18 +1438,19 @@ export default function App() {
             </View>
 
             <ScrollView contentContainerStyle={styles.detailPad}>
-              <Text style={styles.sectionLabel}>From Account</Text>
+              <Text style={styles.sectionLabel}>From</Text>
+              <Text style={styles.address}>{accounts.find(a=>a.id===fromAccountId)?.email}</Text>
               <View style={styles.chipRow}>
                 {accounts.map((acc) => {
                   const active = (fromAccountId || accounts[0]?.id) === acc.id;
                   return (
                     <Pressable
                       key={acc.id}
-                      onPress={() => setFromAccountId(acc.id)}
+                      disabled={!!replyThreadId} onPress={() => setFromAccountId(acc.id)}
                       style={[styles.chip, active && styles.chipActive]}
                     >
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                        {acc.label} ({acc.email.split('@')[0]})
+                        {acc.email}
                       </Text>
                     </Pressable>
                   );
@@ -1497,6 +1491,7 @@ export default function App() {
                 style={[styles.input, { height: 220, textAlignVertical: 'top' }]}
               />
             </ScrollView>
+            {toast && <View pointerEvents="none" style={styles.toast}><Text style={styles.toastText}>{toast}</Text></View>}
           </SafeAreaView>
         </Modal>
 
@@ -1619,6 +1614,7 @@ export default function App() {
                 </View>
               ))}
             </ScrollView>
+            {toast && <View pointerEvents="none" style={styles.toast}><Text style={styles.toastText}>{toast}</Text></View>}
           </SafeAreaView>
         </Modal>
 
@@ -1636,6 +1632,10 @@ export default function App() {
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.detailPad}>
+              <Pressable style={styles.secondaryBtn} onPress={async()=>{
+                const ok = await setupAndroidPushNotifications().catch(()=>false);
+                showToast(ok ? 'Device registered' : 'Push unavailable. Check permission and Firebase setup.');
+              }}><Text style={styles.secondaryBtnText}>Enable priority notifications</Text></Pressable>
               {accounts.map((acc) => (
                 <View key={acc.id} style={styles.card}>
                   <View style={styles.rowBetween}>
@@ -1656,7 +1656,7 @@ export default function App() {
                       </Text>
                     </View>
                     <Pressable
-                      onPress={() => void handleDisconnectAccount(acc.id)}
+                      onPress={() => Alert.alert('Disconnect Gmail?',acc.email,[{text:'Cancel'},{text:'Disconnect',style:'destructive',onPress:()=>void handleDisconnectAccount(acc.id)}])}
                       hitSlop={8}
                     >
                       <Feather name="trash-2" size={16} color={c.muted} />
@@ -1675,6 +1675,7 @@ export default function App() {
                 New Gmail accounts are linked via Google OAuth on {API_BASE_URL} and appear here automatically on refresh.
               </Text>
             </ScrollView>
+            {toast && <View pointerEvents="none" style={styles.toast}><Text style={styles.toastText}>{toast}</Text></View>}
           </SafeAreaView>
         </Modal>
 
@@ -1702,28 +1703,12 @@ function makeStyles(c: ThemeColors) {
       borderBottomWidth: 1,
       borderBottomColor: c.line,
     },
-    brand: { color: c.ink, fontSize: 15, fontWeight: '700' },
-    iconBtn: { padding: 6, marginHorizontal: 1 },
-    composeIconBtn: {
-      backgroundColor: c.accent,
-      width: 30,
-      height: 30,
-      borderRadius: 7,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginLeft: 6,
-    },
-    searchBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      backgroundColor: c.panel,
-      borderBottomWidth: 1,
-      borderBottomColor: c.line,
-    },
-    searchInput: { flex: 1, color: c.ink, fontSize: 14, paddingVertical: 2 },
+    brand: { color: c.ink, fontSize: 22, fontWeight: '700' },
+    iconBtn: {width:44,height:44,alignItems:'center',justifyContent:'center',borderColor:c.control,borderWidth:1,borderRadius:12,backgroundColor:c.panel},
+    address: {color:c.accent,fontSize:15,fontWeight:'700',flexShrink:1},
+    accountBar: {flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius:12,backgroundColor:c.accentSoft,borderWidth:1,borderColor:c.accent},
+    searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:44,borderRadius:10,borderWidth:1,borderColor:c.control,backgroundColor:c.canvas},
+    searchInput: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 2 },
     listHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1740,7 +1725,7 @@ function makeStyles(c: ThemeColors) {
       justifyContent: 'space-between',
       marginBottom: 4,
     },
-    viewTitle: { color: c.ink, fontSize: 14, fontWeight: '700' },
+    viewTitle: { flexShrink:1, color: c.ink, fontSize: 28, fontWeight: '700' },
     metaCount: { color: c.muted, fontSize: 12 },
     filterPill: {
       marginLeft: 8,
@@ -1757,6 +1742,7 @@ function makeStyles(c: ThemeColors) {
       paddingHorizontal: 12,
       paddingVertical: 7,
       borderRadius: 7,
+      minHeight: 44, justifyContent:'center',alignItems:'center',
     },
     primaryBtnFull: {
       backgroundColor: c.accent,
@@ -1764,18 +1750,20 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: 10,
       borderRadius: 8,
       alignItems: 'center',
+      minHeight: 44, justifyContent:'center',
     },
-    primaryBtnText: { color: c.accentText, fontSize: 13, fontWeight: '600' },
+    primaryBtnText: { color: c.accentText, fontSize: 15, fontWeight: '600' },
     secondaryBtn: {
       borderWidth: 1,
-      borderColor: c.line,
+      borderColor: c.control,
       backgroundColor: c.panel,
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 7,
       alignSelf: 'flex-start',
+      minHeight: 44, justifyContent:'center',alignItems:'center',
     },
-    secondaryBtnText: { color: c.ink, fontSize: 12, fontWeight: '500' },
+    secondaryBtnText: { color: c.accent, fontSize: 15, fontWeight: '500' },
     emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     emptyCard: {
       backgroundColor: c.panel,
@@ -1785,7 +1773,7 @@ function makeStyles(c: ThemeColors) {
       padding: 20,
       width: '100%',
     },
-    emptyTitle: { color: c.ink, fontSize: 16, fontWeight: '600' },
+    emptyTitle: { color: c.ink, fontSize: 23, fontWeight: '600' },
     emptyDesc: { color: c.muted, fontSize: 13, lineHeight: 20, marginTop: 6 },
     emptyText: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 13 },
     listPad: { padding: 12, gap: 10 },
@@ -1814,9 +1802,9 @@ function makeStyles(c: ThemeColors) {
     rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     rowBetweenTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
     rowCenter: { flexDirection: 'row', alignItems: 'center' },
-    unreadDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.ink },
-    sender: { color: c.muted, fontSize: 13, flex: 1 },
-    timeText: { color: c.muted, fontSize: 11, marginLeft: 8 },
+    unreadDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: c.accent },
+    sender: { color: c.muted, fontSize: 16, flex: 1 },
+    timeText: { color: c.muted, fontSize: 12, marginLeft: 8 },
     impBadge: {
       backgroundColor: c.ink,
       color: c.panel,
@@ -1838,14 +1826,14 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 4,
       overflow: 'hidden',
     },
-    cardSubject: { color: c.ink, fontSize: 14, fontWeight: '500', marginTop: 4 },
-    snippet: { color: c.muted, fontSize: 12, marginTop: 2 },
-    meta: { color: c.muted, fontSize: 11, marginTop: 2 },
+    cardSubject: { color: c.ink, fontSize: 16, fontWeight: '500', marginTop: 4 },
+    snippet: { color: c.muted, fontSize: 14, marginTop: 2 },
+    meta: { color: c.muted, fontSize: 13, marginTop: 2 },
     metaInline: { color: c.muted, fontSize: 11 },
-    sectionLabel: { color: c.muted, fontSize: 11, fontWeight: '600' },
-    sectionLink: { color: c.ink, fontSize: 11, fontWeight: '600' },
-    detailTitle: { color: c.ink, fontSize: 18, fontWeight: '700', lineHeight: 24 },
-    bodyText: { color: c.ink, fontSize: 14, lineHeight: 22, marginTop: 10 },
+    sectionLabel: { color: c.muted, fontSize: 15, fontWeight: '600' },
+    sectionLink: { color: c.ink, fontSize: 14, fontWeight: '600' },
+    detailTitle: { color: c.ink, fontSize: 24, fontWeight: '700', lineHeight: 31 },
+    bodyText: { color: c.ink, fontSize: 16, lineHeight: 22, marginTop: 10 },
     msgHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1889,14 +1877,15 @@ function makeStyles(c: ThemeColors) {
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     chip: {
       borderWidth: 1,
-      borderColor: c.line,
+      borderColor: c.control,
       backgroundColor: c.canvas,
       borderRadius: 999,
       paddingHorizontal: 10,
       paddingVertical: 5,
+      minHeight: 44, justifyContent:'center',alignItems:'center',
     },
     chipActive: { backgroundColor: c.accent, borderColor: c.accent },
-    chipText: { color: c.muted, fontSize: 11, fontWeight: '500' },
+    chipText: { color: c.muted, fontSize: 14, fontWeight: '500' },
     chipTextActive: { color: c.accentText },
     drawerBackdrop: {
       ...StyleSheet.absoluteFillObject,
@@ -1927,9 +1916,10 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: 10,
       borderRadius: 8,
       marginVertical: 1,
+      minHeight: 44,
     },
-    drawerItemActive: { backgroundColor: c.elevated },
-    drawerItemText: { color: c.muted, fontSize: 13, flex: 1 },
+    drawerItemActive: { backgroundColor: c.accentSoft },
+    drawerItemText: { color: c.muted, fontSize: 16, flex: 1 },
     drawerBadge: { color: c.muted, fontSize: 11 },
     drawerSectionHeader: {
       flexDirection: 'row',
@@ -1940,7 +1930,7 @@ function makeStyles(c: ThemeColors) {
       paddingBottom: 6,
     },
     accountDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink },
-    accountEmailSub: { color: c.muted, fontSize: 11 },
+    accountEmailSub: { color: c.muted, fontSize: 13 },
     drawerFooter: {
       borderTopWidth: 1,
       borderTopColor: c.line,
