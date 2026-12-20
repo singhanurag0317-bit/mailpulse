@@ -37,3 +37,11 @@ jobs:
       - run: npx tsc --noEmit
       - run: node --experimental-strip-types --test tests/*.test.cjs
       - run: npx expo export --platform android --output-dir /tmp/mailpulse-export
+      - name: Verify Android export includes each offline icon
+        run: |
+          set -euo pipefail
+          find /tmp/mailpulse-export -type f -exec sha256sum {} + > /tmp/mailpulse-assets.txt
+          for icon in assets/icons/*.png; do
+            digest=$(sha256sum "$icon" | cut -d ' ' -f 1)
+            grep -q "^$digest " /tmp/mailpulse-assets.txt || { echo "Missing $icon"; exit 1; }
+          done
