@@ -202,6 +202,7 @@ export default function App() {
     setReminders(data.reminders);
     setRules(data.rules);
     if (data.needsKey) {
+      session.current++; request.current++; setLoadedKey(''); setSnoozeOpen(false);
       setThreads([]); setSelected(null); setComposeOpen(false); setAccountsOpen(false);
       setRulesOpen(false); setPicker(false); setDrawerOpen(false); setCandidate(null);
     } else {
@@ -297,6 +298,7 @@ export default function App() {
     setAccounts(data.accounts);
     setInboxThreads(data.threads);
     setThreads(data.threads);
+    setLoadedKey('');
     setReminders(data.reminders);
     setRules(data.rules);
     if (data.accounts[0]) setFromAccountId(data.accounts[0].id);
@@ -320,6 +322,7 @@ export default function App() {
   };
 
   const openThread = async (thread: MobileThread) => {
+    const token = session.current;
     setSelected(thread);
     setQuickReply('');
 
@@ -334,6 +337,7 @@ export default function App() {
 
     }
 
+    if (token !== session.current) return;
     if (!thread.messages?.length) {
       setLoadingBody(true);
       try {
@@ -388,7 +392,7 @@ export default function App() {
     if (action === 'archive' || action === 'trash' || action === 'snooze') {
       setThreads((prev) => prev.filter((t) => t.id !== threadId));
       setInboxThreads((prev) => prev.filter((t) => t.id !== threadId));
-      if (selected?.id === threadId) setSelected(null);
+      setSelected(prev => prev?.id === threadId ? null : prev);
     } else {
       setThreads((prev) => prev.map(patch));
       setInboxThreads((prev) => prev.map(patch));
@@ -499,7 +503,7 @@ export default function App() {
       dueAt: ev.dateIso,
       meetingUrl: ev.meetingUrl,
       calendarUrl: ev.calendarUrl,
-    });
+    }).catch(()=>null);
     if (created) {
       setReminders((prev) => [created, ...prev]);
       showToast('Reminder saved');
@@ -515,21 +519,21 @@ export default function App() {
       title: remTitle.trim(),
       dueAt: due.toISOString(),
       calendarUrl: buildGoogleCalendarUrl(remTitle.trim(), due),
-    });
+    }).catch(()=>null);
     if (created) {
       setReminders((prev) => [created, ...prev]);
       setRemTitle('');
       showToast('Reminder added');
-    }
+    } else showToast('Could not add reminder');
   };
 
   const handleToggleReminder = async (id: string, completed: boolean) => {
-    if (await toggleReminder(id, completed)) setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
+    if (await toggleReminder(id, completed).catch(()=>false)) setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
     else showToast('Could not update reminder');
   };
 
   const handleDeleteReminder = async (id: string) => {
-    if (await deleteReminder(id)) setReminders((prev) => prev.filter((r) => r.id !== id));
+    if (await deleteReminder(id).catch(()=>false)) setReminders((prev) => prev.filter((r) => r.id !== id));
     else return showToast('Could not delete reminder');
     showToast('Reminder deleted');
   };
@@ -542,7 +546,7 @@ export default function App() {
       label: ruleLabel.trim(),
       pattern: rulePattern.trim(),
       weight: Number(ruleWeight) || 25,
-    });
+    }).catch(()=>null);
     if (created) {
       setRules((prev) => [created, ...prev]);
       setRuleLabel('');
@@ -779,7 +783,7 @@ export default function App() {
                       onPress={() => void handleDeleteReminder(rem.id)}
                       hitSlop={8}
                     >
-                      <Feather name="trash-2" size={16} color={c.muted} />
+                      <Feather name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -926,29 +930,14 @@ export default function App() {
                         ) : null}
                       </View>
 
-                      <View style={[styles.rowCenter, { gap: 12 }]}>
-                        <Pressable
-                          hitSlop={8}
-                          onPress={() =>
-                            void handleAction(item.id, item.isStarred ? 'unstar' : 'star')
-                          }
-                        >
-                          <Feather
-                            name="star"
-                            size={15}
-                            color={item.isStarred ? c.ink : c.muted}
-                          />
+                      <View style={[styles.rowCenter, { gap: 8 }]}>
+                        <Pressable accessibilityLabel={item.isStarred ? 'Unstar' : 'Star'}
+                          style={[styles.iconBtn, item.isStarred && {backgroundColor:c.accent}]}
+                          onPress={() => void handleAction(item.id, item.isStarred ? 'unstar' : 'star')}>
+                          <Feather name="star" size={20} color={item.isStarred ? c.accentText : c.accent}/>
                         </Pressable>
-                        <Pressable
-                          hitSlop={8}
-                          onPress={() =>
-                            void handleAction(
-                              item.id,
-                              item.isArchived ? 'unarchive' : 'archive'
-                            )
-                          }
-                        >
-                          <Feather name="archive" size={15} color={c.muted} />
+                        <Pressable style={styles.secondaryBtn} onPress={() => void handleAction(item.id, item.isArchived ? 'unarchive' : 'archive')}>
+                          <Text style={styles.secondaryBtnText}>{item.isArchived ? 'Restore' : 'Archive'}</Text>
                         </Pressable>
                       </View>
                     </View>
@@ -1066,7 +1055,7 @@ export default function App() {
                   <Pressable
                     onPress={() => {
                       setSelectedAccountId('');
-                      closeDrawer();
+                      switchView('unified');
                     }}
                     style={[
                       styles.drawerItem,
@@ -1092,7 +1081,6 @@ export default function App() {
                         onPress={() => {
                           setSelectedAccountId(acc.id);
                           switchView('unified');
-                          closeDrawer();
                         }}
                         style={[styles.drawerItem, active && styles.drawerItemActive]}
                       >
@@ -1124,11 +1112,11 @@ export default function App() {
                       setRulesOpen(true);
                     }}
                   >
-                    <Feather name="sliders" size={16} color={c.muted} />
+                    <Feather name="sliders" size={20} color={c.muted} />
                     <Text style={styles.drawerItemText}>Priority Rules</Text>
                   </Pressable>
                   <Pressable style={styles.drawerItem} onPress={handleLock}>
-                    <Feather name="log-out" size={16} color={c.muted} />
+                    <Feather name="log-out" size={20} color={c.muted} />
                     <Text style={styles.drawerItemText}>Lock App</Text>
                   </Pressable>
                 </View>
@@ -1359,7 +1347,7 @@ export default function App() {
                         })
                       }
                     >
-                      <Text style={{ color: c.muted, fontSize: 12 }}>Full editor</Text>
+                      <Text style={{ color: c.accent, fontSize: 15 }}>Full editor</Text>
                     </Pressable>
                     <Pressable
                       disabled={!quickReply.trim() || sending}
@@ -1608,7 +1596,7 @@ export default function App() {
                       </Text>
                     </View>
                     <Pressable onPress={() => void handleDeleteRule(rule.id)} hitSlop={8}>
-                      <Feather name="trash-2" size={16} color={c.muted} />
+                      <Feather name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -1659,7 +1647,7 @@ export default function App() {
                       onPress={() => Alert.alert('Disconnect Gmail?',acc.email,[{text:'Cancel'},{text:'Disconnect',style:'destructive',onPress:()=>void handleDisconnectAccount(acc.id)}])}
                       hitSlop={8}
                     >
-                      <Feather name="trash-2" size={16} color={c.muted} />
+                      <Feather name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -1808,7 +1796,7 @@ function makeStyles(c: ThemeColors) {
     impBadge: {
       backgroundColor: c.ink,
       color: c.panel,
-      fontSize: 10,
+      fontSize: 12,
       fontWeight: '600',
       paddingHorizontal: 6,
       paddingVertical: 2,
@@ -1820,7 +1808,7 @@ function makeStyles(c: ThemeColors) {
       color: c.ink,
       borderWidth: 1,
       borderColor: c.line,
-      fontSize: 10,
+      fontSize: 12,
       paddingHorizontal: 6,
       paddingVertical: 1,
       borderRadius: 4,
