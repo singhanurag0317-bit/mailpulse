@@ -42,7 +42,7 @@ To connect your own inbox, use the setup screen at [localhost:3000](http://local
 ## Deployment on free-tier services
 
 Follow [SETUP_FREE_CLOUD.md](./SETUP_FREE_CLOUD.md) to wire up:
-1. Supabase Postgres database (`supabase/schema.sql`), followed by the optional [tracker migration](supabase/migrations/20261219_application_tracker.sql)
+1. Supabase Postgres database (`supabase/schema.sql`), followed by the optional [tracker migration](supabase/migrations/20261219_application_tracker.sql) and [sync checkpoint migration](supabase/migrations/20261220_sync_checkpoint.sql)
 2. Google Cloud OAuth 2.0 (Gmail API enabled)
 3. Vercel Hobby deployment
 4. Free 5-minute background sync (`cron-job.org`)
@@ -62,7 +62,13 @@ Open `/demo` → **Next steps** to compare an application receipt, assessment, i
 - New snoozes are local to MailPulse. They expire from the inbox filters without manipulating Gmail labels; older archived snoozes can still be restored manually.
 - Failed web send requests retain the draft; for ambiguous send failures, verify Sent mail before retrying.
 
-The live tracker needs the additive SQL migration and a configured owner-gated installation. Until then, only the fictional demo is available. Do not treat a browser fixture or passing unit test as evidence of a live Gmail/Android integration.
+The live tracker needs the additive SQL migration and a configured owner-gated installation. Until then, the fictional tracker is available for practice; other configured live inbox features are unaffected. Do not treat a browser fixture or passing unit test as evidence of a live Gmail/Android integration.
+
+## Consistent interface and sync
+
+The web workspace, access/setup, tracker, reminders and fictional sample inbox share the same tokens, navigation language and appearance switch. See the [design system](docs/DESIGN_SYSTEM.md) for the UI contract. The native client mirrors the palette in source; Android device and feature parity checks are pending.
+
+Gmail reads use bounded retries for temporary failures. Sync reconciles older cached rows against Gmail, including archived or confirmed missing threads, without deleting provider mail. The optional `sync_history_id` column activates separate, bounded history-based synchronization; the existing schema falls back to recent-inbox refresh. A checkpoint advances only after successful metadata processing; an expired cursor triggers bounded bootstrap. This is not a complete historical mailbox import. Test both modes on a staging account before applying the migration to production.
 
 ## Verify locally
 

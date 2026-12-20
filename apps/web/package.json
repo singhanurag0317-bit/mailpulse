@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:access": "tsc --module commonjs --target ES2022 --esModuleInterop --skipLibCheck --outDir .test-build src/lib/auth.ts src/lib/env.ts src/lib/sync-results.ts src/lib/mail-validation.ts && node --test tests/access.test.cjs tests/sync.test.cjs tests/mail-validation.test.cjs",
+    "test:access": "tsc --module commonjs --target ES2022 --esModuleInterop --skipLibCheck --outDir .test-build src/lib/auth.ts src/lib/env.ts src/lib/sync-results.ts src/lib/mail-validation.ts src/lib/gmail-sync.ts src/lib/sync-engine.ts && node --test tests/access.test.cjs tests/sync.test.cjs tests/mail-validation.test.cjs tests/gmail-sync.test.cjs tests/design-system.test.cjs tests/sync-engine.test.cjs",
     "test:smoke": "node --test tests/http-smoke.test.cjs"
   },
   "dependencies": {

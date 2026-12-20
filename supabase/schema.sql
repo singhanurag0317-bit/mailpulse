@@ -17,6 +17,7 @@ create table if not exists public.email_accounts (
   -- AES-256-GCM encrypted string: iv:authTag:ciphertext (base64)
   encrypted_refresh_token text not null,
   history_id text,
+  sync_history_id text,
   watch_expiration timestamptz,
   last_synced_at timestamptz,
   sync_status text not null default 'ok' check (sync_status in ('ok', 'syncing', 'error')),
