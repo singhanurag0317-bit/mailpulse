@@ -18,7 +18,9 @@ export function summarizeSync(results: SyncAccountResult[]) {
 
 // Wait for every started job before reporting account status. A failed job
 // must not detach work or prevent unrelated threads in a batch from completing.
-export async function settleSyncBatch<T>(items: T[], job: (item: T) => Promise<void>) {
+export async function settleSyncBatch<T>(items: T[], job: (item: T) => Promise<void>, onFailure?: (reason: unknown) => void) {
   const settled = await Promise.allSettled(items.map(async (item) => job(item)));
-  return settled.filter((result) => result.status === 'rejected').length;
+  const failed = settled.filter(result => result.status === 'rejected');
+  for (const failure of failed) if (failure.status === 'rejected') onFailure?.(failure.reason);
+  return failed.length;
 }
