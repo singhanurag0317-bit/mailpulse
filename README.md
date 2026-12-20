@@ -70,6 +70,10 @@ The web workspace, access/setup, tracker, reminders and fictional sample inbox s
 
 Gmail reads use bounded retries for temporary failures. Sync reconciles older cached rows against Gmail, including archived or confirmed missing threads, without deleting provider mail. The optional `sync_history_id` column activates separate, bounded history-based synchronization; the existing schema falls back to recent-inbox refresh. A checkpoint advances only after successful metadata processing; an expired cursor triggers bounded bootstrap. This is not a complete historical mailbox import. Test both modes on a staging account before applying the migration to production.
 
+## Scheduled reminders and daily email digest
+
+The Reminders screen groups due, upcoming, later, and completed items, retains an unsuccessful form submission, and shows scheduled-delivery configuration and recent outcomes. Add follow-up reminders directly from confirmed applications. The public demo includes fictional reminders and tracker follow-ups that never contact Gmail, Supabase or FCM. Optional due reminder push and count-only daily email digest are disabled by default; the digest goes only to one owner-selected connected account itself. See [scheduled delivery setup](docs/SCHEDULED_DELIVERY.md) for the migration, explicit opt-in settings, cron route, duplicate protection, and staging checklist.
+
 ## Verify locally
 
 ```sh

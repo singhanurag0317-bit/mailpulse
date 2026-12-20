@@ -413,33 +413,51 @@ export function CommandCenter() {
   );
 
   const handleToggleReminder = useCallback(async (id: string, completed: boolean) => {
-    setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
-    await fetch('/api/reminders', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, completed }),
-    });
-  }, []);
+    try {
+      const res = await fetch('/api/reminders', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, completed }),
+      });
+      if (!res.ok) throw new Error('Reminder update failed');
+      setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
+      return true;
+    } catch {
+      showToast('Could not update reminder');
+      return false;
+    }
+  }, [showToast]);
 
   const handleDeleteReminder = useCallback(async (id: string) => {
-    setReminders((prev) => prev.filter((r) => r.id !== id));
-    await fetch(`/api/reminders?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-  }, []);
+    try {
+      const res = await fetch(`/api/reminders?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Reminder deletion failed');
+      setReminders((prev) => prev.filter((r) => r.id !== id));
+      return true;
+    } catch {
+      showToast('Could not delete reminder');
+      return false;
+    }
+  }, [showToast]);
 
   const handleCreateManualReminder = useCallback(
-    async (data: { title: string; dueAt: string; calendarUrl: string }) => {
-      const res = await fetch('/api/reminders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) {
-        showToast('Could not create reminder');
-        return;
+    async (data: { title: string; dueAt: string; calendarUrl: string; threadId?: string }) => {
+      try {
+        const res = await fetch('/api/reminders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+        if (!res.ok) throw new Error('Reminder create failed');
+        const json = await res.json();
+        if (!json.reminder?.id) throw new Error('Reminder create unconfirmed');
+        setReminders((prev) => [json.reminder, ...prev]);
+        showToast('Reminder added');
+        return true;
+      } catch {
+        showToast('Could not create reminder. Your draft is retained.');
+        return false;
       }
-      const json = await res.json();
-      setReminders((prev) => [json.reminder, ...prev]);
-      showToast('Reminder added');
     },
     [showToast]
   );
@@ -712,7 +730,7 @@ export function CommandCenter() {
         )}
 
         {activeView === 'applications' ? (
-          <ApplicationTracker candidates={applicationCandidates} onOpenThread={(id) => {
+          <ApplicationTracker candidates={applicationCandidates} onCreateFollowUp={handleCreateManualReminder} onOpenThread={(id) => {
             const source = allThreads.find(t => t.id === id);
             if (!source) { showToast('Source is not in the loaded inbox.'); return; }
             setSelectedAccountId(''); setSearchQuery('');
@@ -722,9 +740,9 @@ export function CommandCenter() {
           <RemindersPanel
             reminders={reminders}
             isConnected={mode === 'live'}
-            onToggle={(id, completed) => void handleToggleReminder(id, completed)}
-            onDelete={(id) => void handleDeleteReminder(id)}
-            onCreate={(d) => void handleCreateManualReminder(d)}
+            onToggle={handleToggleReminder}
+            onDelete={handleDeleteReminder}
+            onCreate={handleCreateManualReminder}
           />
         ) : showSetupScreen ? (
           <main className="flex flex-1 items-center justify-center overflow-y-auto bg-canvas p-6">

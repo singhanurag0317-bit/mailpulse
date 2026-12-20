@@ -31,9 +31,9 @@ The tracker migration is additive. A source ID is unique for that tracker record
 
 ## Staging checklist — before calling a live release complete
 
-- [ ] Create a disposable Supabase staging project and apply the base schema, tracker migration and sync-checkpoint migration. Verify direct anon/authenticated DB access is denied; service-role tracker CRUD succeeds; unique source constraint, history trigger and stale update behavior work on genuine Postgres.
+- [ ] Create a disposable Supabase staging project and apply the base schema, tracker migration, sync-checkpoint migration, and scheduled-delivery migration. Verify direct anon/authenticated DB access is denied; service-role tracker CRUD succeeds; unique source constraint, history trigger and stale update behavior work on genuine Postgres.
 - [ ] Configure separate Google OAuth credentials and a synthetic, owner-authorized Gmail account. Verify OAuth connect, account isolation, full thread, reply/forward, attachment, read, star, archive, snooze, unarchive, and partial sync. Verify cursor progression across pages, expired history, out-of-window archived/deleted threads, concurrent sync, temporary provider failures and interrupted batches. Use only synthetic messages and an explicit test recipient. Do not touch personal mail.
-- [ ] Verify dates, timezone ambiguity, calendar links and reminders in a staging timezone. Confirm old cached extracts are resynced. No automatic reminder delivery is claimed.
+- [ ] Verify dates, timezone ambiguity, calendar links and reminders in a staging timezone. Confirm old cached extracts are resynced. Verify optional due reminder push and daily count-only digest with synthetic accounts using [scheduled delivery setup](SCHEDULED_DELIVERY.md); provider delivery is not yet verified.
 - [ ] Verify Android dependency installation, typecheck, signed test APK, login, mailbox actions, reconnect, push and attachment access on a real device. Never compile an owner key into the APK.
 - [ ] Review privacy/retention, dependency advisories, access-key rotation, deployment logs and rollback before wider availability. The production database migrations require the owner's controlled deployment step.
 - [ ] Only claim features in the résumé that the owner can demonstrate and explain.

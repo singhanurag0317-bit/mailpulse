@@ -35,6 +35,7 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
 
   const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
     method: 'POST',
+    signal: AbortSignal.timeout(10000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -54,6 +55,26 @@ export async function sendPriorityPushNotification(opts: {
   threadId: string;
   priorityTier: string;
 }): Promise<{ sent: number; skipped?: boolean }> {
+  return sendDevicePush({
+    title: `[${opts.priorityTier}] ${opts.title}`,
+    body: opts.body,
+    data: { threadId: opts.threadId, priorityTier: opts.priorityTier },
+    highPriority: opts.priorityTier === 'P1',
+  });
+}
+
+export async function sendReminderPushNotification(): Promise<{ sent: number; skipped?: boolean }> {
+  // Notification surfaces can be visible on a lock screen; do not transmit
+  // the reminder title, email, account, or any message contents.
+  return sendDevicePush({
+    title: 'MailPulse reminder',
+    body: 'A saved reminder is due. Open MailPulse to review it.',
+    data: { kind: 'reminder' },
+    highPriority: true,
+  });
+}
+
+async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean }): Promise<{ sent: number; skipped?: boolean }> {
   const projectId = process.env.FCM_PROJECT_ID;
   const rawSa = process.env.FCM_SERVICE_ACCOUNT_JSON;
   if (!projectId || !rawSa) {
@@ -61,21 +82,25 @@ export async function sendPriorityPushNotification(opts: {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data: devices } = await supabase.from('push_devices').select('token, platform');
+  const { data: devices, error } = await supabase.from('push_devices').select('token, platform').order('last_seen_at', { ascending: false }).limit(20);
+  if (error) throw new Error('Could not read push devices');
   if (!devices?.length) {
-    return { sent: 0 };
+    return { sent: 0, skipped: true };
   }
 
   const sa = JSON.parse(rawSa) as ServiceAccount;
   const accessToken = await getFcmAccessToken(sa);
   let sent = 0;
 
-  for (const device of devices) {
+  for (let i = 0; i < devices.length; i += 5) {
+    const batch = devices.slice(i, i + 5);
+    await Promise.all(batch.map(async device => {
     try {
       const res = await fetch(
         `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
         {
           method: 'POST',
+          signal: AbortSignal.timeout(10000),
           headers: {
             Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
@@ -84,15 +109,12 @@ export async function sendPriorityPushNotification(opts: {
             message: {
               token: device.token,
               notification: {
-                title: `[${opts.priorityTier}] ${opts.title}`,
+                title: opts.title.slice(0, 150),
                 body: opts.body.slice(0, 180),
               },
-              data: {
-                threadId: opts.threadId,
-                priorityTier: opts.priorityTier,
-              },
+              data: opts.data,
               android: {
-                priority: opts.priorityTier === 'P1' ? 'high' : 'normal',
+                priority: opts.highPriority ? 'high' : 'normal',
               },
             },
           }),
@@ -100,8 +122,9 @@ export async function sendPriorityPushNotification(opts: {
       );
       if (res.ok) sent += 1;
     } catch {
-      // Skip invalid tokens without breaking sync
+      // A provider failure must not stop delivery to the remaining devices.
     }
+    }));
   }
 
   return { sent };

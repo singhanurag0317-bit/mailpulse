@@ -13,6 +13,8 @@ const fakeLive = {
   GOOGLE_REDIRECT_URI: 'http://localhost:3000/api/auth/google/callback',
   TOKEN_ENCRYPTION_KEY: 'synthetic',
   SYNC_CRON_SECRET: '',
+  MAILPULSE_REMINDER_PUSH_ENABLED:'false',
+  MAILPULSE_DIGEST_ENABLED:'false',
 };
 
 async function withServer(port, overrides, work) {
@@ -46,7 +48,7 @@ const privateRoutes = [
   ['/api/threads', 'GET'], ['/api/threads/fake', 'GET'],
   ['/api/threads/fake', 'PATCH'], ['/api/threads/fake/attachments/fake', 'GET'],
   ['/api/send', 'POST'], ['/api/sync', 'POST'], ['/api/rules', 'GET'],
-  ['/api/reminders', 'GET'], ['/api/applications', 'GET'], ['/api/applications', 'POST'], ['/api/applications', 'PATCH'], ['/api/applications', 'DELETE'], ['/api/push/register', 'POST'], ['/api/auth/google/start', 'GET'],
+  ['/api/reminders', 'GET'], ['/api/jobs','GET'], ['/api/jobs','POST'], ['/api/applications', 'GET'], ['/api/applications', 'POST'], ['/api/applications', 'PATCH'], ['/api/applications', 'DELETE'], ['/api/push/register', 'POST'], ['/api/auth/google/start', 'GET'],
 ];
 
 test('misconfigured live installation denies all protected routes but preserves demo', async () => {
@@ -76,6 +78,10 @@ test('keyed installation rejects anonymous callers and invalid sessions; local l
     assert.match(setCookie, /SameSite=lax/i);
     const cookie = setCookie.split(';')[0];
     assert.equal((await (await request('/api/auth/unlock',{headers:{cookie}})).json()).unlocked, true);
+    assert.equal((await request('/api/jobs',{method:'POST',headers:{cookie}})).status, 401);
+    const delivery = await request('/api/jobs',{headers:{cookie}});
+    assert.equal(delivery.status,200);
+    assert.equal((await delivery.json()).state,'disabled');
     assert.equal((await (await request('/api/auth/unlock',{headers:{cookie:cookie+'tampered'}})).json()).unlocked, false);
     const callback = await request('/api/auth/google/callback?code=fake&state='+Buffer.from(JSON.stringify({nonce:'fake'})).toString('base64url'), { headers: { cookie } });
     assert.match(callback.headers.get('location'), /oauth=state_mismatch/);
@@ -84,6 +90,8 @@ test('keyed installation rejects anonymous callers and invalid sessions; local l
       ['/api/applications','POST',{}], ['/api/applications','PATCH',{}], ['/api/applications','DELETE',undefined],
       ['/api/send','POST',{accountId:'fake',to:'a@example.com',subject:'hi',body:'text'}],
       ['/api/threads/fake','PATCH',{action:'unsupported'}],
+      ['/api/reminders','PATCH',{id:'123e4567-e89b-42d3-a456-426614174001', completed:'false'}],
+      ['/api/reminders?id=not-a-uuid','DELETE',undefined],
       ['/api/reminders','POST',{title:'Ambiguous date',dueAt:'2026-12-23T14:30:00'}],
       ['/api/reminders','POST',{title:'Unsafe link',dueAt:'2026-12-23T14:30:00Z',calendarUrl:'not-a-url'}],
     ]) {
@@ -169,4 +177,18 @@ test('tracker verifies source evidence and handles duplicates, updates and stale
       assert.deepEqual((await (await call('GET')).json()).applications,[]);
     });
   } finally { await new Promise(resolve => db.close(resolve)); }
+});
+
+test('scheduled delivery is cron-only, disabled by default, and rejects invalid configuration', async () => {
+  const secret = 'fixture-cron-secret';
+  await withServer(31303, { MAILPULSE_ACCESS_KEY: key, SYNC_CRON_SECRET: secret }, async request => {
+    assert.equal((await request('/api/jobs',{method:'POST',headers:{'x-sync-secret':'wrong'}})).status,401);
+    const run = await request('/api/jobs',{method:'POST',headers:{'x-sync-secret':secret}});
+    assert.equal(run.status,200);
+    assert.equal((await run.json()).disabled,true);
+    assert.equal((await request('/api/jobs',{headers:{'x-sync-secret':secret}})).status,401);
+  });
+  await withServer(31304, { MAILPULSE_ACCESS_KEY: key, SYNC_CRON_SECRET: secret, MAILPULSE_DIGEST_ENABLED:'true', MAILPULSE_DIGEST_ACCOUNT_ID:'' }, async request => {
+    assert.equal((await request('/api/jobs',{method:'POST',headers:{'x-sync-secret':secret}})).status,503);
+  });
 });

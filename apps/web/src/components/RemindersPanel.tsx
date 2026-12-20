@@ -1,183 +1,146 @@
 'use client';
 
-import { useState } from 'react';
-import {
-  CheckCircle2,
-  Circle,
-  ExternalLink,
-  Plus,
-  Trash2,
-  Video,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Circle, ExternalLink, Plus, Trash2, Video } from 'lucide-react';
 import { buildGoogleCalendarUrl, ReminderItem } from '@mailpulse/shared';
 import { formatFullTimestamp } from '@/lib/format';
+import { reminderPeriod } from '@/lib/reminder-schedule';
 
 interface RemindersPanelProps {
   reminders: ReminderItem[];
   isConnected: boolean;
-  onToggle: (id: string, completed: boolean) => void;
-  onDelete: (id: string) => void;
-  onCreate: (item: { title: string; dueAt: string; calendarUrl: string }) => void;
+  demo?: boolean;
+  onToggle: (id: string, completed: boolean) => Promise<boolean>;
+  onDelete: (id: string) => Promise<boolean>;
+  onCreate: (item: { title: string; dueAt: string; calendarUrl: string }) => Promise<boolean>;
+}
+type DeliveryStatus = {
+  pushEnabled?: boolean; digestEnabled?: boolean; digestZone?: string; digestHour?: number;
+  state: 'disabled' | 'configured' | 'unavailable' | 'configuration-error';
+  recent: { kind: string; status: string; created_at: string }[];
+};
+
+function ScheduledDeliveryStatus({ connected }: { connected: boolean }) {
+  const [status, setStatus] = useState<DeliveryStatus | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!connected) return;
+    let active = true;
+    fetch('/api/jobs', { cache: 'no-store' }).then(async res => {
+      if (!res.ok) throw new Error('Unavailable');
+      const data = await res.json();
+      if (active) setStatus(data);
+    }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [connected]);
+  if (!connected) return null;
+  return <details className="rounded-lg border border-line bg-panel p-3.5 text-sm">
+    <summary className="cursor-pointer font-medium">Scheduled delivery</summary>
+    <div className="mt-3 space-y-2 text-xs text-muted">
+      {error ? <p role="alert">Delivery status unavailable.</p> : !status ? <p>Checking configuration…</p> : <>
+        <p>Reminder push: {status.pushEnabled ? 'Enabled in configuration' : 'Off'} · Daily email digest: {status.digestEnabled ? 'Enabled in configuration' : 'Off'}</p>
+        {status.digestEnabled && <p>Daily after {String(status.digestHour ?? 0).padStart(2, '0')}:00 ({status.digestZone}); sent only to the selected connected account itself.</p>}
+        <p>{status.state === 'configured' ? 'Scheduler settings are present. Delivery requires a working external cron job.' :
+          status.state === 'disabled' ? 'To enable delivery, configure the optional scheduled jobs in your deployment. In-app reminders remain available.' :
+          'Scheduled delivery needs configuration or database migration. Check deployment settings.'}</p>
+        {status.recent?.length > 0 && <ul className="space-y-1 border-t border-line pt-2">
+          {status.recent.map((job, i) => <li key={i} className="flex flex-wrap justify-between gap-2">
+            <span>{job.kind === 'digest' ? 'Daily digest' : 'Reminder'} · {formatFullTimestamp(job.created_at)}</span>
+            <span className="font-medium text-ink">{job.status === 'claimed' || job.status === 'uncertain' ? 'Unconfirmed — review' : job.status === 'sent' ? 'Provider accepted' : 'Skipped'}</span>
+          </li>)}
+        </ul>}
+      </>}
+    </div>
+  </details>;
 }
 
-export function RemindersPanel({
-  reminders,
-  isConnected,
-  onToggle,
-  onDelete,
-  onCreate,
-}: RemindersPanelProps) {
+export function RemindersPanel({ reminders, isConnected, demo = false, onToggle, onDelete, onCreate }: RemindersPanelProps) {
   const [title, setTitle] = useState('');
   const [dueLocal, setDueLocal] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !dueLocal) return;
+    if (!title.trim() || !dueLocal || creating) return;
     const dueDate = new Date(dueLocal);
     if (Number.isNaN(dueDate.getTime())) return;
-    onCreate({
-      title: title.trim(),
-      dueAt: dueDate.toISOString(),
-      calendarUrl: buildGoogleCalendarUrl({
-        title: title.trim(),
-        date: dueDate,
-        hasTime: true,
-        details: 'Created from MailPulse',
-      }),
-    });
-    setTitle('');
-    setDueLocal('');
-  };
+    setCreating(true);
+    try {
+      const ok = await onCreate({
+        title: title.trim(), dueAt: dueDate.toISOString(),
+        calendarUrl: buildGoogleCalendarUrl({ title: title.trim(), date: dueDate, hasTime: true, details: 'Created from MailPulse' }),
+      });
+      if (ok) { setTitle(''); setDueLocal(''); }
+    } finally { setCreating(false); }
+  }
 
-  const pending = reminders.filter((r) => !r.completed);
-  const completed = reminders.filter((r) => r.completed);
+  async function perform(id: string, action: () => Promise<boolean>) {
+    if (busyId) return;
+    setBusyId(id);
+    try { await action(); } finally { setBusyId(null); }
+  }
 
+  const sorted = [...reminders].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+  const groups = [
+    { key: 'due', name: 'Due and overdue', rows: sorted.filter(r => reminderPeriod(r, now) === 'due') },
+    { key: 'upcoming', name: 'Next 24 hours', rows: sorted.filter(r => reminderPeriod(r, now) === 'upcoming') },
+    { key: 'later', name: 'Later', rows: sorted.filter(r => reminderPeriod(r, now) === 'later') },
+    { key: 'completed', name: 'Completed', rows: sorted.filter(r => r.completed) },
+  ];
+  const pending = reminders.filter(r => !r.completed).length;
   return (
-    <main className="flex-1 overflow-y-auto bg-canvas p-6">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">Reminders</h2>
-            <p className="text-xs text-muted">
-              Keep track of follow-ups, interviews, and deadlines.
-            </p>
-          </div>
-          <span className="font-mono text-xs text-muted">{pending.length} open</span>
+    <main className="min-w-0 flex-1 overflow-y-auto bg-canvas p-4 sm:p-8">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight">Reminders</h1>
+          <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice reminders · changes reset on refresh. No notifications or email will be sent.' : 'Follow-ups, interviews, and deadlines.'}</p>
+        </header>
+        <div className="grid grid-cols-3 gap-3">
+          {[[pending, 'Open'], [groups[0].rows.length, 'Due'], [groups[1].rows.length, 'Next 24h']].map(([count, label]) =>
+            <div key={label} className="rounded-xl border border-line bg-panel p-4"><div className="text-xs text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div></div>)}
         </div>
-
-        <form
-          onSubmit={handleSubmit}
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel p-3"
-        >
-          <input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add a reminder…"
-            className="min-w-[180px] flex-1 rounded-md border border-line bg-canvas px-3 py-1.5 text-sm outline-none focus:border-ink/40"
-          />
-          <input
-            required
-            type="datetime-local"
-            value={dueLocal}
-            onChange={(e) => setDueLocal(e.target.value)}
-            className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
-          />
-          <button
-            type="submit"
-            disabled={!isConnected}
-            className="btn-primary inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add
-          </button>
+        <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-line bg-panel p-4">
+          <h2 className="text-sm font-semibold">Add a reminder</h2>
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <label className="min-w-0 space-y-1 text-xs font-medium">Title
+              <input required maxLength={160} value={title} disabled={creating} onChange={e => setTitle(e.target.value)} placeholder="e.g. Follow up with recruiter" className="block w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm" />
+            </label>
+            <label className="space-y-1 text-xs font-medium">Date and time (local)
+              <input required type="datetime-local" disabled={creating} value={dueLocal} onChange={e => setDueLocal(e.target.value)} className="block w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm" />
+            </label>
+            <button type="submit" disabled={!isConnected || creating} className="btn-primary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40">
+              <Plus className="h-4 w-4" /> {creating ? 'Saving…' : 'Add'}
+            </button>
+          </div>
         </form>
-
-        <div className="space-y-2">
-          {pending.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-line p-8 text-center text-xs text-muted">
-              {isConnected
-                ? 'No reminders yet. Save one from an email or add it above.'
-                : 'Connect your database and Gmail account to save reminders.'}
-            </div>
-          ) : (
-            pending.map((rem) => (
-              <div
-                key={rem.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel p-3.5"
-              >
-                <div className="flex min-w-0 items-start gap-3">
-                  <button
-                    onClick={() => onToggle(rem.id, true)}
-                    className="mt-0.5 text-muted hover:text-ink"
-                    title="Complete"
-                  >
-                    <Circle className="h-4 w-4" />
-                  </button>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium">{rem.title}</div>
-                    <div suppressHydrationWarning className="mt-0.5 text-xs text-muted">
-                      {formatFullTimestamp(rem.dueAt)}
-                      {rem.accountEmail ? ` · ${rem.accountEmail}` : ''}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {rem.meetingUrl && (
-                    <a
-                      href={rem.meetingUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded border border-line bg-elevated px-2 py-1 text-[11px] hover:opacity-80"
-                    >
-                      <Video className="h-3 w-3" /> Join
-                    </a>
-                  )}
-                  {rem.calendarUrl && (
-                    <a
-                      href={rem.calendarUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded border border-line bg-elevated px-2 py-1 text-[11px] hover:opacity-80"
-                    >
-                      <ExternalLink className="h-3 w-3" /> Calendar
-                    </a>
-                  )}
-                  <button
-                    onClick={() => onDelete(rem.id)}
-                    className="rounded p-1 text-muted hover:text-ink"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {completed.length > 0 && (
-          <div className="space-y-2 pt-2">
-            <div className="text-xs text-muted">Completed ({completed.length})</div>
-            {completed.map((rem) => (
-              <div
-                key={rem.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-line bg-panel/60 px-3.5 py-2.5 opacity-60"
-              >
-                <div className="flex items-center gap-2.5">
-                  <button onClick={() => onToggle(rem.id, false)} className="text-ink">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </button>
-                  <span className="text-xs line-through">{rem.title}</span>
-                </div>
-                <button
-                  onClick={() => onDelete(rem.id)}
-                  className="rounded p-1 text-muted hover:text-ink"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
+        {pending === 0 && <div className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">
+          {isConnected ? 'No open reminders. Add one above or save a deadline from an email.' : 'Connect your database and Gmail account to save reminders.'}
+        </div>}
+        {groups.filter(g => g.rows.length > 0).map(group => <section key={group.key} className="space-y-2">
+          <h2 className="text-sm font-semibold">{group.name} <span className="ml-1 text-xs font-normal text-muted">({group.rows.length})</span></h2>
+          {group.rows.map(rem => (
+            <div key={rem.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel p-3.5">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <button disabled={busyId !== null} onClick={() => void perform(rem.id, () => onToggle(rem.id, !rem.completed))} className="mt-0.5 shrink-0 text-muted hover:text-ink disabled:opacity-40" aria-label={rem.completed ? 'Reopen ' + rem.title : 'Complete ' + rem.title}>
+                  {rem.completed ? <CheckCircle2 className="h-4 w-4" /> : <Circle className="h-4 w-4" />}
                 </button>
+                <div className="min-w-0">
+                  <div className={'break-words text-sm font-medium ' + (rem.completed ? 'line-through text-muted' : '')}>{rem.title}</div>
+                  <div suppressHydrationWarning className="mt-0.5 break-words text-xs text-muted">{formatFullTimestamp(rem.dueAt)}{rem.accountEmail ? ` · ${rem.accountEmail}` : ''}</div>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!rem.completed && rem.meetingUrl && <a href={rem.meetingUrl} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs"><Video className="h-3 w-3" /> Join</a>}
+                {!rem.completed && rem.calendarUrl && <a href={rem.calendarUrl} target="_blank" rel="noreferrer" className="btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs"><ExternalLink className="h-3 w-3" /> Calendar</a>}
+                <button disabled={busyId !== null} onClick={() => void perform(rem.id, () => onDelete(rem.id))} className="icon-button disabled:opacity-40" aria-label={'Delete ' + rem.title}><Trash2 className="h-4 w-4" /></button>
+              </div>
+            </div>
+          ))}
+        </section>)}
+        {!demo && <ScheduledDeliveryStatus connected={isConnected} />}
       </div>
     </main>
   );
