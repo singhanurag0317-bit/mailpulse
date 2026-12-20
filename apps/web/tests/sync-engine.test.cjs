@@ -36,7 +36,7 @@ function fixture({ account = {}, threads = [], inbox = ['new'], delta, getThread
           for (const row of selected) Object.assign(row,payload,{updated_at:new Date(Date.now()+ ++version).toISOString()});
         }
         if (mode==='upsert') {
-          if (failSave) return {data:null,error:{message:'mock failure'}};
+          if (failSave) return {data:null,error:{message:'mock failure',code:'23514'}};
           let row=rows[table].find(r=>r.account_id===payload.account_id && r.gmail_thread_id===payload.gmail_thread_id);
           if (!row) {row={id:payload.gmail_thread_id};rows[table].push(row);}
           Object.assign(row,payload,{updated_at:new Date(Date.now()+ ++version).toISOString()});
@@ -81,7 +81,7 @@ test('failed save never advances cursor or successful sync timestamp', async () 
   const f=fixture({failSave:true,account:{last_synced_at:'2020-01-01T00:00:00Z'}});
   const result=await syncAllGmailAccounts();
   assert.equal(result[0].failedThreads,1);
-  assert.ok(result[0].error);
+  assert.match(result[0].error,/database constraint/);
   assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
   assert.equal(f.rows.email_accounts[0].last_synced_at,'2020-01-01T00:00:00Z');
   assert.equal(f.rows.email_accounts[0].sync_status,'error');
@@ -127,4 +127,27 @@ test('a revoked Gmail grant is reported safely and does not advance the cursor',
   assert.match(result.error,/Reconnect Gmail/);
   assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
   assert.equal(f.rows.email_accounts[0].sync_status,'error');
+});
+
+test('thread errors identify Gmail response status without exposing response contents', async () => {
+  const f=fixture({inbox:['new','unavailable'],getThread:id=>{
+    if(id==='unavailable') throw new GmailReadError(429);
+    return rawThread(id,['INBOX','UNREAD']);
+  }});
+  const [result]=await syncAllGmailAccounts();
+  assert.equal(result.newThreads,1);
+  assert.equal(result.failedThreads,1);
+  assert.match(result.error,/1 Gmail read \(HTTP 429\)/);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
+});
+test('metadata with a NUL or malformed surrogate is normalized for Postgres without dropping mail', async () => {
+  const f=fixture({getThread:id=>{
+    const raw=rawThread(id,['INBOX','UNREAD']);
+    raw.messages[0].payload.headers[1].value='Example'+String.fromCharCode(0,0xd800)+'😀';
+    return raw;
+  }});
+  const [result]=await syncAllGmailAccounts();
+  assert.equal(result.newThreads,1);
+  assert.equal(result.error,undefined);
+  assert.equal(f.rows.email_threads[0].subject,'Example��😀');
 });

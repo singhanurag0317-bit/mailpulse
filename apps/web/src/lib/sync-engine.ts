@@ -21,6 +21,33 @@ import { getSupabaseAdmin } from './supabase';
 
 import { settleSyncBatch, SyncAccountResult } from './sync-results';
 
+// Never return raw provider error messages, which can contain personal mail
+// or credential details. Only bounded stage and allowlisted status labels.
+class ThreadImportError extends Error {
+  constructor(public readonly reason: string) { super(reason); }
+}
+
+function databaseFailure(code?: string): ThreadImportError {
+  if (code === '22P05' || code === '22021') return new ThreadImportError('database text encoding');
+  if (code === '23514' || code === '23502' || code === '23503' || code === '23505') return new ThreadImportError('database constraint');
+  if (code === 'PGRST204' || code === '42703') return new ThreadImportError('database schema mismatch');
+  if (code === '57014' || code === 'PGRST003') return new ThreadImportError('database timeout');
+  return new ThreadImportError('database write');
+}
+function threadFailureReason(reason: unknown): string {
+  if (reason instanceof ThreadImportError) return reason.reason;
+  if (reason instanceof GmailReadError) return `Gmail read (HTTP ${reason.status})`;
+  return 'thread parsing or processing';
+}
+function cleanMetadata<T>(input: T): T {
+  // Postgres JSONB rejects NUL and malformed Unicode escapes; a malformed
+  // subject or attachment name must not stop a Gmail thread reaching the inbox.
+  if (typeof input === 'string') return input.replace(/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD') as T;
+  if (Array.isArray(input)) return input.map(cleanMetadata) as T;
+  if (input && typeof input === 'object') return Object.fromEntries(Object.entries(input).map(([k,v]) => [k,cleanMetadata(v)])) as T;
+  return input;
+}
+
 export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefresh?: boolean } = {}): Promise<SyncAccountResult[]> {
   const supabase = getSupabaseAdmin();
 
@@ -52,6 +79,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
     let newThreads = 0;
     let notified = 0;
     let failedThreads = 0;
+    const failureReasons = new Map<string, number>();
     let leaseVersion: string | undefined;
     let checkpoint: string | undefined;
     let morePending = false;
@@ -102,7 +130,8 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
       // A history checkpoint alone is not proof that the cache contains
       // recent Gmail mail. Reconcile the present inbox even for an empty delta.
       // Never replace/skip the history cursor when doing this targeted repair.
-      const recentInbox = await gmailListThreadIds(accessToken, bootstrap || fullRefresh ? 100 : 30, 'in:inbox');
+      const initialImport = bootstrap && (supportsHistory || !account.last_synced_at);
+      const recentInbox = await gmailListThreadIds(accessToken, initialImport || fullRefresh ? 100 : 30, 'in:inbox');
       threadIds = [...new Set([...recentInbox, ...(threadIds || [])])];
 
       // Independently reconcile stale cached rows to catch archived/deleted
@@ -111,10 +140,10 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
       let cachedQuery = supabase.from('email_threads').select('gmail_thread_id')
         .eq('account_id', account.id).eq('is_trashed', false)
         .order('updated_at', { ascending: true }).order('id', { ascending: true });
-      if (!bootstrap) cachedQuery = cachedQuery.lt('updated_at', new Date(Date.now() - 24 * 3600_000).toISOString());
-      const { data: cached, error: cachedError } = await cachedQuery.limit(bootstrap ? 140 : 20);
+      if (!initialImport && !fullRefresh) cachedQuery = cachedQuery.lt('updated_at', new Date(Date.now() - 24 * 3600_000).toISOString());
+      const { data: cached, error: cachedError } = await cachedQuery.limit(initialImport || fullRefresh ? 140 : 20);
       if (cachedError) throw new Error('Could not read cached threads');
-      const ids = boundedRefreshIds(threadIds || [], (cached || []).map(row => row.gmail_thread_id), bootstrap ? 40 : 20);
+      const ids = boundedRefreshIds(threadIds || [], (cached || []).map(row => row.gmail_thread_id), initialImport || fullRefresh ? 40 : 20);
 
       const existingMap = new Map<string, { id: string; gmail_thread_id: string; notified_at: string | null; snoozed_until: string | null }>();
       for (let i = 0; i < ids.length; i += 100) {
@@ -131,7 +160,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
         ...ids.filter((id) => existingMap.has(id)),
       ];
 
-      const BATCH_SIZE = 8;
+      const BATCH_SIZE = 4;
       for (let i = 0; i < orderedIds.length; i += BATCH_SIZE) {
         const { data: currentLease, error: leaseError } = await supabase.from('email_accounts')
           .select('id').eq('id', account.id).eq('updated_at', leaseVersion).maybeSingle();
@@ -143,20 +172,21 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
           try {
             rawThread = await gmailGetThread(accessToken, gmailThreadId, 'full');
           } catch (err) {
-            if (!(err instanceof GmailReadError) || err.status !== 404) throw err;
+            if (!(err instanceof GmailReadError)) throw new ThreadImportError('Gmail read timed out or unavailable');
+            if (err.status !== 404) throw err;
             // Provider confirmed absence: hide cached metadata but preserve its
             // ID and application references. Never delete actual Gmail data.
             if (existing) {
               const { error } = await supabase.from('email_threads')
                 .update({ is_trashed: true, is_archived: true, is_unread: false, is_starred: false })
                 .eq('id', existing.id).eq('account_id', account.id);
-              if (error) throw new Error('Could not reconcile missing thread');
+              if (error) throw databaseFailure(error.code);
               synced += 1;
             }
             return;
           }
           const messages = rawThread.messages || [];
-          if (!messages.length) throw new Error('Gmail returned an empty thread');
+          if (!messages.length) throw new ThreadImportError('Gmail returned an empty thread');
 
           const firstMsg = parseGmailMessage(messages[0]);
           const latestMsg = parseGmailMessage(messages[messages.length - 1]);
@@ -202,7 +232,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
           const { data: upserted, error: upsertError } = await supabase
             .from('email_threads')
             .upsert(
-              {
+              cleanMetadata({
                 account_id: account.id,
                 gmail_thread_id: gmailThreadId,
                 subject: firstMsg.subject,
@@ -225,13 +255,13 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
                 has_attachments: allAttachments.length > 0,
                 attachments: allAttachments,
                 extracted_events: extractedEvents,
-              },
+              }),
               { onConflict: 'account_id,gmail_thread_id' }
             )
             .select('id')
             .single();
 
-          if (upsertError || !upserted?.id) throw new Error('Could not save thread metadata');
+          if (upsertError || !upserted?.id) throw databaseFailure(upsertError?.code);
           synced += 1;
           if (!existing) newThreads += 1;
 
@@ -254,6 +284,9 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
                 .eq('id', upserted.id);
             }
           }
+        }, reason => {
+          const label = threadFailureReason(reason);
+          failureReasons.set(label, (failureReasons.get(label) || 0) + 1);
         });
       }
 
@@ -292,7 +325,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
     } catch (err) {
       // Provider errors can include private email or credential data; expose only a bounded generic message.
       const msg = failedThreads > 0
-        ? `${failedThreads} thread(s) failed to sync. Refresh to retry.`
+        ? `${failedThreads} thread(s) failed: ${[...failureReasons].map(([reason, count]) => `${count} ${reason}`).join('; ')}. Refresh to retry.`
         : err instanceof GmailTokenError && err.reconnect
           ? 'Google authorization expired or was revoked. Reconnect Gmail.'
           : err instanceof GmailReadError
