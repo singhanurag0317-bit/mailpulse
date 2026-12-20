@@ -5,6 +5,7 @@ import {
   Briefcase,
   Building2,
   CalendarClock,
+  ListChecks,
   Clock,
   Inbox,
   PenSquare,
@@ -15,11 +16,11 @@ import {
 import { DashboardStats, EmailAccount, MailboxView } from '@mailpulse/shared';
 
 interface SidebarProps {
-  activeView: MailboxView | 'reminders';
+  activeView: MailboxView | 'reminders' | 'applications';
   selectedAccountId: string;
   accounts: EmailAccount[];
   stats: DashboardStats;
-  onSelectView: (view: MailboxView | 'reminders') => void;
+  onSelectView: (view: MailboxView | 'reminders' | 'applications') => void;
   onSelectAccount: (accountId: string) => void;
   onOpenCompose: () => void;
   onOpenRules: () => void;
@@ -38,7 +39,7 @@ export function Sidebar({
   onOpenAccounts,
 }: SidebarProps) {
   const navItems: {
-    id: MailboxView | 'reminders';
+    id: MailboxView | 'reminders' | 'applications';
     label: string;
     icon: React.ReactNode;
     badge?: number;
@@ -83,6 +84,7 @@ export function Sidebar({
       label: 'Archived',
       icon: <Archive className="h-4 w-4" />,
     },
+    { id: 'applications', label: 'Applications', icon: <ListChecks className="h-4 w-4" /> },
     {
       id: 'reminders',
       label: 'Reminders',

@@ -29,7 +29,7 @@ function mapRowToThread(row: Record<string, unknown>): EmailThread {
     isGmailImportant: Boolean(row.is_gmail_important),
     isArchived: Boolean(row.is_archived),
     isTrashed: Boolean(row.is_trashed),
-    snoozedUntil: row.snoozed_until ? String(row.snoozed_until) : null,
+    snoozedUntil: row.snoozed_until && (row.is_archived || Date.parse(String(row.snoozed_until)) > Date.now()) ? String(row.snoozed_until) : null,
     labels: (row.labels as string[]) || [],
     priorityScore: Number(row.priority_score || 0),
     priorityTier: (row.priority_tier as EmailThread['priorityTier']) || 'NORMAL',
@@ -50,9 +50,10 @@ export async function GET(req: NextRequest) {
 
   const view = (req.nextUrl.searchParams.get('view') || 'unified') as MailboxView | 'all';
   const accountId = req.nextUrl.searchParams.get('accountId') || '';
-  const q = (req.nextUrl.searchParams.get('q') || '').trim().toLowerCase();
+  const q = (req.nextUrl.searchParams.get('q') || '').trim();
+  const now = new Date().toISOString();
   const rawLimit = Number(req.nextUrl.searchParams.get('limit') || '500');
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, rawLimit), 1000) : 500;
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, Math.floor(rawLimit)), 1000) : 500;
 
   const supabase = getSupabaseAdmin();
   let query = supabase
@@ -62,6 +63,15 @@ export async function GET(req: NextRequest) {
     .limit(limit);
 
   if (accountId) query = query.eq('account_id', accountId);
+  if (['unified', 'priority', 'jobs', 'work'].includes(view)) {
+    query = query.or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
+  }
+  if (q) {
+    // PostgREST quoted literal protects filter delimiters. Escape LIKE wildcard characters.
+    const pattern = '%' + q.slice(0, 160).replace(/[\\%_*]/g, c => '\\' + c) + '%';
+    const literal = '"' + pattern.replace(/[\\"]/g, c => '\\' + c) + '"';
+    query = query.or(['subject','from_name','from_email','snippet','category'].map(column => `${column}.ilike.${literal}`).join(','));
+  }
 
   if (view === 'all') {
     query = query.order('last_message_at', { ascending: false });
@@ -86,6 +96,7 @@ export async function GET(req: NextRequest) {
   } else if (view === 'snoozed') {
     query = query
       .not('snoozed_until', 'is', null)
+      .or(`snoozed_until.gt.${now},is_archived.eq.true`)
       .order('snoozed_until', { ascending: true });
   } else if (view === 'archived') {
     query = query.eq('is_archived', true).order('last_message_at', { ascending: false });
@@ -95,17 +106,9 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Could not load cached threads.' }, { status: 500 });
   }
 
-  let threads = (data || []).map((row) => mapRowToThread(row as Record<string, unknown>));
-  if (q) {
-    threads = threads.filter((t) =>
-      `${t.subject} ${t.fromName} ${t.fromEmail} ${t.snippet} ${t.category}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }
-
+  const threads = (data || []).map((row) => mapRowToThread(row as Record<string, unknown>));
   return NextResponse.json({ mode: 'live', threads });
 }

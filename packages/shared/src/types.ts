@@ -40,7 +40,8 @@ export interface AttachmentMeta {
 
 export interface ExtractedEvent {
   title: string;
-  dateIso: string; // ISO date-time or YYYY-MM-DD
+  dateIso: string; // ISO instant, floating local date-time, or YYYY-MM-DD
+  needsTimezoneReview?: boolean;
   hasTime: boolean;
   displayLabel: string;
   sourceText: string;

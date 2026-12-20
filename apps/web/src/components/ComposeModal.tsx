@@ -9,7 +9,7 @@ interface ComposeModalProps {
   accounts: EmailAccount[];
   initial?: Partial<ComposePayload>;
   onClose: () => void;
-  onSend: (payload: ComposePayload) => Promise<void>;
+  onSend: (payload: ComposePayload) => Promise<boolean>;
 }
 
 export function ComposeModal({
@@ -34,7 +34,7 @@ export function ComposeModal({
       setSubject(initial?.subject || '');
       setBody(initial?.body || '');
     }
-  }, [open, initial, accounts]);
+  }, [open, initial]);
 
   if (!open) return null;
 
@@ -43,7 +43,7 @@ export function ComposeModal({
     if (!accountId || !to.trim() || !subject.trim() || !body.trim()) return;
     setSending(true);
     try {
-      await onSend({
+      const sent = await onSend({
         accountId,
         to: to.trim(),
         cc: cc.trim() || undefined,
@@ -51,7 +51,7 @@ export function ComposeModal({
         body,
         threadId: initial?.threadId,
       });
-      onClose();
+      if (sent) onClose();
     } finally {
       setSending(false);
     }
@@ -76,6 +76,7 @@ export function ComposeModal({
           <div className="grid grid-cols-[56px_1fr] items-center gap-2 text-xs">
             <label className="text-muted">From</label>
             <select
+              disabled={sending || !!initial?.threadId}
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
               className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"

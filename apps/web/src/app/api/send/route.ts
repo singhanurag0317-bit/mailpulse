@@ -1,21 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
+import { SendSchema, replyHeaders, normalizedReplySubject } from '@/lib/mail-validation';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
 import { decryptSecret } from '@/lib/crypto';
 import { isLiveMode } from '@/lib/env';
-import { gmailSendMessage, refreshAccessToken } from '@/lib/gmail';
+import { gmailGetThread, gmailSendMessage, refreshAccessToken } from '@/lib/gmail';
 import { getSupabaseAdmin } from '@/lib/supabase';
-
-const SendSchema = z.object({
-  accountId: z.string().min(1),
-  to: z.string().min(3),
-  cc: z.string().optional(),
-  subject: z.string().min(1),
-  body: z.string().min(1),
-  threadId: z.string().optional(),
-  inReplyTo: z.string().optional(),
-  references: z.string().optional(),
-});
 
 export async function POST(req: NextRequest) {
   if (!verifyRequestAccess(req)) return unauthorizedResponse();
@@ -47,14 +36,21 @@ export async function POST(req: NextRequest) {
 
   try {
     const accessToken = await refreshAccessToken(decryptSecret(account.encrypted_refresh_token));
-    const sent = await gmailSendMessage(accessToken, {
-      fromEmail: account.email,
-      ...parsed.data,
-    });
+    let threading: { inReplyTo: string; references: string } | undefined;
+    if (parsed.data.threadId) {
+      const raw = await gmailGetThread(accessToken, parsed.data.threadId, 'metadata');
+      const latest = raw.messages?.at(-1);
+      const headers = replyHeaders(latest?.payload?.headers);
+      if (!headers || normalizedReplySubject(headers.subject) !== normalizedReplySubject(parsed.data.subject)) {
+        return NextResponse.json({ error: 'Cannot confirm threading headers or matching subject. Send a new message instead.' }, { status: 400 });
+      }
+      threading = { inReplyTo: headers.inReplyTo, references: headers.references };
+    }
+    const sent = await gmailSendMessage(accessToken, { fromEmail: account.email, ...parsed.data, ...threading });
     return NextResponse.json({ ok: true, mode: 'live', ...sent });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to send email' },
+      { error: 'Gmail send could not be confirmed. Check Sent mail before retrying; draft retained.' },
       { status: 500 }
     );
   }

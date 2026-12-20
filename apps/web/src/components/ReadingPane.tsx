@@ -32,7 +32,7 @@ interface ReadingPaneProps {
   loadingBody?: boolean;
   onAction: (threadId: string, payload: ThreadActionPayload) => void;
   onReply: (thread: EmailThread, mode: 'reply' | 'forward') => void;
-  onQuickInlineSend: (thread: EmailThread, text: string) => Promise<void>;
+  onQuickInlineSend: (thread: EmailThread, text: string) => Promise<boolean>;
   onSaveReminder: (thread: EmailThread, ev: ExtractedEvent) => void;
   onBackMobile?: () => void;
 }
@@ -88,8 +88,7 @@ export function ReadingPane({
     if (!quickReply.trim()) return;
     setSending(true);
     try {
-      await onQuickInlineSend(thread, quickReply.trim());
-      setQuickReply('');
+      if (await onQuickInlineSend(thread, quickReply.trim())) setQuickReply('');
     } finally {
       setSending(false);
     }
@@ -110,13 +109,15 @@ export function ReadingPane({
         )}
 
         <button
-          onClick={() => onReply(thread, 'reply')}
+          disabled={!thread.messages?.length}
+                onClick={() => onReply(thread, 'reply')}
           className="inline-flex items-center gap-2 rounded-lg border border-line bg-elevated px-3.5 py-2 text-sm font-medium text-ink hover:opacity-85"
         >
           <Reply className="h-4 w-4" /> Reply
         </button>
         <button
-          onClick={() => onReply(thread, 'forward')}
+          disabled={!thread.messages?.length}
+                onClick={() => onReply(thread, 'forward')}
           className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3.5 py-2 text-sm text-muted hover:bg-elevated hover:text-ink"
         >
           <Forward className="h-4 w-4" /> Forward
@@ -259,6 +260,8 @@ export function ReadingPane({
                       </a>
                     )}
                     <button
+                      disabled={ev.needsTimezoneReview !== false || !ev.hasTime}
+                      title={ev.needsTimezoneReview !== false || !ev.hasTime ? "Confirm a date and timezone using a manual reminder" : "Save reminder"}
                       onClick={() => onSaveReminder(thread, ev)}
                       className="inline-flex items-center gap-1 rounded border border-line bg-panel px-2 py-1 text-[11px] font-medium hover:opacity-80"
                     >
@@ -355,13 +358,14 @@ export function ReadingPane({
             />
             <div className="mt-2 flex items-center justify-end gap-2">
               <button
+                disabled={!thread.messages?.length}
                 onClick={() => onReply(thread, 'reply')}
                 className="px-2.5 py-1 text-xs text-muted hover:text-ink"
               >
                 Full editor
               </button>
               <button
-                disabled={!quickReply.trim() || sending}
+                disabled={!quickReply.trim() || sending || !thread.messages?.length}
                 onClick={handleQuickSend}
                 className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40"
               >

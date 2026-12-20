@@ -1,0 +1,176 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { APPLICATION_STATUSES, applicationCsv, sameApplication, type ApplicationCandidate, type ApplicationRecord, type ApplicationStatus } from '@mailpulse/shared';
+import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
+
+type Draft = Pick<ApplicationRecord, 'company' | 'role' | 'notes'> & { status: ApplicationStatus | '' };
+type Editor = { draft: Draft; candidate?: ApplicationCandidate; record?: ApplicationRecord };
+const emptyDraft = (): Draft => ({ company: '', role: '', status: 'Applied', notes: '' });
+const field = 'w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+
+async function request(path: string, init?: RequestInit) {
+  const response = await fetch(path, { ...init, cache: 'no-store', headers: { 'Content-Type': 'application/json' } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Tracker request failed.');
+  return data;
+}
+
+export function ApplicationTracker({ candidates, demo = false, onOpenThread }: {
+  candidates: ApplicationCandidate[]; demo?: boolean; onOpenThread?: (id: string) => void;
+}) {
+  const [records, setRecords] = useState<ApplicationRecord[]>([]);
+  const [loading, setLoading] = useState(!demo);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [filter, setFilter] = useState<ApplicationStatus | 'All'>('All');
+  const [search, setSearch] = useState('');
+  const [duplicateConfirmed, setDuplicateConfirmed] = useState(false);
+  const load = useCallback(async () => {
+    if (demo) return;
+    setLoading(true); setError(''); setLoadFailed(false);
+    try {
+      const found: ApplicationRecord[] = [];
+      let more = true;
+      for (let page = 0; more; page++) {
+        const data = await request('/api/applications?page=' + page);
+        found.push(...data.applications);
+        more = data.hasMore;
+        if (page === 99 && more) throw new Error('Tracker exceeds the 10,000-record loading limit.');
+      }
+      setRecords(found);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load applications.');
+      setLoadFailed(true);
+    } finally { setLoading(false); }
+  }, [demo]);
+  useEffect(() => { void load(); }, [load]);
+
+  const pending = candidates.filter(c => !records.some(r => r.sourceThreadId === c.sourceId));
+  const shown = records.filter(r => (filter === 'All' || r.status === filter) &&
+    [r.company, r.role, r.status, r.notes].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const duplicate = !!editor && records.some(r => r.id !== editor.record?.id && sameApplication(r, editor.draft));
+
+  function begin(candidate?: ApplicationCandidate, record?: ApplicationRecord) {
+    setError(''); setDuplicateConfirmed(false);
+    setEditor({ draft: record ? { company: record.company, role: record.role, status: record.status, notes: record.notes } :
+      { ...emptyDraft(), status: candidate ? candidate.suggestedStatus || '' : 'Applied' }, candidate, record });
+  }
+  function change<K extends keyof Draft>(key: K, value: Draft[K]) {
+    setEditor(prev => prev ? { ...prev, draft: { ...prev.draft, [key]: value } } : prev);
+    setDuplicateConfirmed(false);
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editor || busy || (duplicate && !duplicateConfirmed)) return;
+    setBusy(true); setError('');
+    const draft = { ...editor.draft, company: editor.draft.company.trim(), role: editor.draft.role.trim() };
+    if (!draft.company || !draft.role || !draft.status) { setError('Company, role and confirmed status are required.'); setBusy(false); return; }
+    try {
+      let saved: ApplicationRecord;
+      if (demo) {
+        const stamp = new Date().toISOString();
+        const previous = editor.record;
+        saved = { ...draft, status: draft.status, id: previous?.id || crypto.randomUUID(), sourceThreadId: previous?.sourceThreadId || editor.candidate?.sourceId || null,
+          evidence: previous?.evidence || editor.candidate?.evidence || null, updatedAt: stamp,
+          history: previous?.status === draft.status ? previous.history : [...(previous?.history || []), { status: draft.status, at: stamp }] };
+      } else {
+        const data = await request('/api/applications', {
+          method: editor.record ? 'PATCH' : 'POST',
+          body: JSON.stringify(editor.record ? { ...draft, id: editor.record.id, updatedAt: editor.record.updatedAt } :
+            { ...draft, sourceThreadId: editor.candidate?.sourceId || null }),
+        });
+        saved = data.application;
+      }
+      setRecords(prev => [saved, ...prev.filter(r => r.id !== saved.id)]);
+      setEditor(null);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); }
+    finally { setBusy(false); }
+  }
+  async function remove(record: ApplicationRecord) {
+    if (!window.confirm('Delete this tracked application and its status history?')) return;
+    setBusy(true); setError('');
+    try {
+      if (!demo) await request('/api/applications?' + new URLSearchParams({ id: record.id, updatedAt: record.updatedAt }), { method: 'DELETE' });
+      setRecords(prev => prev.filter(r => r.id !== record.id));
+      if (editor?.record?.id === record.id) setEditor(null);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete.'); }
+    finally { setBusy(false); }
+  }
+  function exportCsv() {
+    const url = URL.createObjectURL(new Blob([applicationCsv(shown)], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = demo ? 'mailpulse-fictional-applications.csv' : 'mailpulse-applications.csv';
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <section className="min-w-0 flex-1 overflow-y-auto bg-canvas text-ink">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div><h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
+            <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice tracker · changes reset on refresh.' : 'Review hiring signals and confirm application progress yourself.'}</p></div>
+          <div className="flex flex-wrap gap-2">
+            {!demo && <button className="rounded-lg border border-line px-3 py-2 text-sm" disabled={loading || busy} onClick={() => void load()}><RefreshCw className="mr-1 inline h-4 w-4" /> Reload</button>}
+            <button className="btn-primary rounded-lg px-3 py-2 text-sm" disabled={loading || busy || loadFailed} onClick={() => begin()}><Plus className="mr-1 inline h-4 w-4" /> Add application</button>
+          </div>
+        </header>
+        {error && <p role="alert" className="rounded-lg border border-red-400 bg-panel p-3 text-sm">{error}</p>}
+        {loading ? <p role="status" className="text-muted">Loading applications…</p> : loadFailed ? null : <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[['Tracked', records.length], ['Assessments', records.filter(r => r.status === 'Assessment').length], ['Interviews', records.filter(r => r.status === 'Interview').length], ['Offers', records.filter(r => r.status === 'Offer' || r.status === 'Accepted').length]].map(([label, count]) =>
+              <div key={label} className="rounded-xl border border-line bg-panel p-4"><div className="text-xs font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div></div>)}
+          </div>
+          {editor && <form onSubmit={save} className="space-y-4 rounded-xl border border-line bg-panel p-4 sm:p-5">
+            <h2 className="text-lg font-semibold">{editor.record ? 'Edit application' : 'Confirm application details'}</h2>
+            {editor.candidate && <div className="rounded-lg bg-elevated p-3 text-sm"><p className="font-medium">{editor.candidate.subject}</p>
+              <p className="mt-1 text-muted">Matched: “{editor.candidate.evidence}” · {editor.candidate.action}</p>
+              <p className="mt-1 font-medium">Verify the source before saving. The suggested status is not a confirmed result.</p></div>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">Company<input required maxLength={120} className={field} value={editor.draft.company} onChange={e => change('company', e.target.value)} /></label>
+              <label className="space-y-1 text-sm">Role<input required maxLength={160} className={field} value={editor.draft.role} onChange={e => change('role', e.target.value)} /></label>
+              <label className="space-y-1 text-sm">Confirmed status<select required className={field} value={editor.draft.status} onChange={e => change('status', e.target.value as ApplicationStatus)}>
+                <option value="">Choose a status</option>{APPLICATION_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
+            </div>
+            <label className="block space-y-1 text-sm">Notes<textarea className={field} maxLength={2000} rows={3} value={editor.draft.notes} onChange={e => change('notes', e.target.value)} /></label>
+            {duplicate && <label className="flex gap-2 text-sm"><input type="checkbox" checked={duplicateConfirmed} onChange={e => setDuplicateConfirmed(e.target.checked)} /> A matching company and role already exists. I confirm this is a separate application.</label>}
+            <div className="flex gap-2">
+              <button disabled={busy || (duplicate && !duplicateConfirmed)} className="btn-primary rounded-lg px-4 py-2 text-sm disabled:opacity-50" type="submit">{busy ? 'Saving…' : 'Save confirmed record'}</button>
+              <button type="button" disabled={busy} onClick={() => setEditor(null)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancel</button>
+            </div>
+          </form>}
+          <div>
+            <h2 className="text-lg font-semibold">Email signals to review</h2>
+            <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
+            {pending.length === 0 ? <p className="mt-3 text-sm text-muted">No untracked signals in these messages.</p> : <ul className="mt-3 space-y-2">
+              {pending.map(c => <li key={c.sourceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel p-3">
+                <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{c.subject}</p><p className="mt-1 text-xs text-muted">{c.suggestedStatus || 'Needs review'} · “{c.evidence}”</p></div>
+                <div className="flex gap-2">{onOpenThread && <button onClick={() => onOpenThread(c.sourceId)} className="rounded-md border border-line px-3 py-2 text-xs">Read source</button>}
+                  <button onClick={() => begin(c)} disabled={busy} className="rounded-md border border-line px-3 py-2 text-xs font-semibold">Review</button></div>
+              </li>)}
+            </ul>}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Confirmed applications</h2>
+              <button onClick={exportCsv} disabled={!shown.length} className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"><Download className="mr-1 inline h-4 w-4" /> Export shown CSV</button></div>
+            <div className="my-3 flex flex-wrap gap-2">
+              <label className="min-w-[180px] flex-1"><span className="sr-only">Search applications</span><input className={field} placeholder="Search company or role" value={search} onChange={e => setSearch(e.target.value)} /></label>
+              <label><span className="sr-only">Filter status</span><select className={field} value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option>All</option>{APPLICATION_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
+            </div>
+            {shown.length === 0 ? <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">No matching applications.</p> : <ul className="space-y-2">
+              {shown.map(r => <li key={r.id} className="rounded-xl border border-line bg-panel p-4">
+                <div className="flex flex-wrap justify-between gap-3">
+                  <div><p className="font-semibold">{r.company}</p><p className="text-sm text-muted">{r.role}</p><p className="mt-1 text-sm font-medium">{r.status}</p></div>
+                  <div className="flex items-start gap-2"><button disabled={busy} className="rounded-md border border-line px-3 py-2 text-xs" onClick={() => begin(undefined, r)}>Edit</button><button aria-label={'Delete ' + r.company} disabled={busy} onClick={() => void remove(r)} className="rounded-md border border-line p-2"><Trash2 className="h-4 w-4" /></button></div>
+                </div>
+                {r.notes && <p className="mt-2 whitespace-pre-wrap text-sm">{r.notes}</p>}
+                {r.evidence && <p className="mt-2 text-xs text-muted">Source matched “{r.evidence}” {r.sourceThreadId && onOpenThread && <button onClick={() => onOpenThread(r.sourceThreadId!)} className="underline">Read source</button>}</p>}
+                <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium">Status history ({r.history.length})</summary><ol className="mt-2 space-y-1">{r.history.map((h, i) => <li key={i}>{h.status} · {new Date(h.at).toLocaleString()}</li>)}</ol></details>
+              </li>)}
+            </ul>}
+          </div>
+        </>}
+      </div>
+    </section>
+  );
+}
