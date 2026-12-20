@@ -1,0 +1,66 @@
+name: Android preview verification
+on:
+  push:
+    branches: [build/android-preview-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: '1'
+      EXPO_PUBLIC_API_URL: https://mailpulse-omega.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install mobile dependencies
+        working-directory: apps/mobile
+        run: npm ci --workspaces=false
+      - name: Verify TypeScript
+        working-directory: apps/mobile
+        run: npx tsc --noEmit
+      - name: Generate isolated test installation
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          const config = JSON.parse(fs.readFileSync('app.json'));
+          config.expo.name = 'MailPulse Preview';
+          config.expo.android.package = 'com.mailpulse.app.preview';
+          fs.writeFileSync('app.json', JSON.stringify(config, null, 2));
+          JS
+          npx expo prebuild --platform android --no-install --non-interactive
+      - name: Compile standalone ARM64 APK
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+      - name: Sign isolated APK with temporary verification key
+        working-directory: apps/mobile/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/preview.jks" -storepass "$pw" -keypass "$pw" -alias preview -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=MailPulse Preview Verification' >/dev/null 2>&1
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -x "$apksigner"
+          mkdir -p "$RUNNER_TEMP/mailpulse-preview"
+          "$apksigner" sign --ks "$RUNNER_TEMP/preview.jks" --ks-pass "pass:$pw" --key-pass "pass:$pw" --ks-key-alias preview --out "$RUNNER_TEMP/mailpulse-preview/MailPulse-Preview-arm64.apk" app/build/outputs/apk/release/app-release.apk
+          rm -f "$RUNNER_TEMP/preview.jks"
+          "$apksigner" verify --verbose "$RUNNER_TEMP/mailpulse-preview/MailPulse-Preview-arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MailPulse-Preview-arm64
+          path: ${{ runner.temp }}/mailpulse-preview/MailPulse-Preview-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
