@@ -77,7 +77,7 @@ The web inbox also checks for changes while visibly open (about every 45 seconds
 
 ## 6. Build the Free Android App (`.apk`) + Push Notifications
 
-1. *(Optional push alerts)* Create a free Firebase project → add Android app with package `com.mailpulse.app` → download `google-services.json` into `apps/mobile/`. In **Project Settings → Service Accounts**, generate a private key JSON and set `FCM_PROJECT_ID` and `FCM_SERVICE_ACCOUNT_JSON` in Vercel.
+1. *(Optional push alerts)* Register Android package `com.mailpulse.app` in Firebase. In Expo project settings, add the downloaded Android `google-services.json` as a **file** variable named `GOOGLE_SERVICES_JSON` for the selected build environment (preview for internal APKs). Local builds also accept the ignored file at `apps/mobile/google-services.json`. Keep the separate service account JSON exclusively in Vercel as `FCM_SERVICE_ACCOUNT_JSON`, with its matching `FCM_PROJECT_ID`. Redeploy Vercel and build a new APK. In Gmail Accounts on a physical phone, tap **Enable priority notifications** and grant permission. Registration only confirms token storage. Verify actual delivery with a new priority message while the app is backgrounded.
 2. Configure `apps/mobile/.env` (copy from `.env.example`):
    ```env
    EXPO_PUBLIC_API_URL=https://YOUR-APP.vercel.app

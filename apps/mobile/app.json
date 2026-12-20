@@ -3,7 +3,7 @@
     "name": "MailPulse",
     "slug": "mailpulse",
     "owner": "anurag151206s-team",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "backgroundColor": "#fafafa",
@@ -19,7 +19,7 @@
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED"
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "plugins": [
       [
