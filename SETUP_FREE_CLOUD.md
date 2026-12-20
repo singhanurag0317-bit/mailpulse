@@ -58,18 +58,20 @@ Save them into `apps/web/.env.local` (copy from `apps/web/.env.example`) for loc
 
 ---
 
-## 5. Free 5-Minute Background Sync (Workaround for Vercel Hobby Cron Limit)
+## 5. Background Gmail Sync
 
-Vercel Hobby allows only 1 cron job/day, so use [cron-job.org](https://cron-job.org) (free):
+The original MailPulse deployment (`mailpulse-omega.vercel.app`) uses the repository's [background sync workflow](.github/workflows/background-sync.yml) every 10 minutes. The production API verifies a short-lived GitHub OIDC identity scoped to this repository's immutable IDs, main branch, and exact workflow. It does not use an owner access key or expose account-level details. Public workflow logs report success or failure only. GitHub scheduled workflows can run late and may be disabled after 60 days without repository activity; check the Actions tab for recent successful runs. The automatic schedule only syncs Gmail, not the separate reminder/digest delivery endpoint.
+
+For a fork, private deployment, or alternate host, configure an external scheduler such as [cron-job.org](https://cron-job.org) instead. Do not run both schedules for the same installation:
 
 - **URL:** `https://YOUR-APP.vercel.app/api/sync`
 - **Method:** `POST`
 - **Header:** `x-sync-secret: YOUR_SYNC_CRON_SECRET`
 - **Schedule:** Every 5 or 10 minutes
 
-This schedules bounded sync attempts and may trigger P1/P2 push alerts when configured. Check the JSON result for partial sync failure (HTTP 207); an HTTP success alone does not confirm all accounts synchronized.
+Both approaches schedule bounded sync attempts and may trigger P1/P2 push alerts when configured. Check the JSON result for partial sync failure (HTTP 207); an HTTP success alone does not confirm all accounts synchronized.
 
-The web inbox also checks for changes while visibly open (about every 45 seconds, with Gmail sync attempts no more often than every two minutes). Manual Refresh reconciles up to 100 current Gmail inbox threads per account, independently of the history checkpoint. The refresh result reports newly imported threads, and the Accounts panel shows the last successful sync and any account error. These bounds are not a full-mailbox import; the external schedule is still needed for synchronization while the app is closed.
+The web inbox also checks for changes while visibly open (about every 45 seconds, with Gmail sync attempts no more often than every two minutes). Manual Refresh reconciles up to 100 current Gmail inbox threads per account, independently of the history checkpoint. The refresh result reports newly imported threads, and the Accounts panel shows the last successful sync and any account error. These bounds are not a full-mailbox import; a background schedule is still needed for synchronization while the app is closed.
 
 ---
 
