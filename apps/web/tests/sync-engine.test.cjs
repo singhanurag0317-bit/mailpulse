@@ -151,3 +151,26 @@ test('metadata with a NUL or malformed surrogate is normalized for Postgres with
   assert.equal(result.error,undefined);
   assert.equal(f.rows.email_threads[0].subject,'Example��😀');
 });
+
+test('manual refresh prioritizes unseen mail and history without re-reading all 100 cached conversations',async()=>{
+  const inbox=Array.from({length:100},(_,i)=>String(i));
+  const f=fixture({inbox,threads:inbox.slice(0,99).map(gmail_thread_id=>({gmail_thread_id})),delta:()=>({threadIds:['87'],checkpoint:'125',morePending:false})});
+  const [result]=await syncAllGmailAccounts({fullRefresh:true});
+  const reads=f.calls.filter(c=>c.startsWith('thread:'));
+  assert.equal(reads[0],'thread:99');
+  assert.ok(reads.includes('thread:87'));
+  assert.ok(reads.length<=14);
+  assert.equal(result.newThreads,1);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'125');
+});
+test('large initial import resumes missing mail before reporting completion',async()=>{
+  const f=fixture({inbox:Array.from({length:30},(_,i)=>String(i)),account:{sync_history_id:null}});
+  const [partial]=await syncAllGmailAccounts();
+  assert.equal(partial.newThreads,24);
+  assert.match(partial.error,/pending/);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,null);
+  const [done]=await syncAllGmailAccounts();
+  assert.equal(done.newThreads,6);
+  assert.equal(done.error,undefined);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'150');
+});

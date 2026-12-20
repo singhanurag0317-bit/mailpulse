@@ -1,7 +1,7 @@
 // Only read-only Gmail requests use retries. Sending mail and mutating labels
 // must not be retried automatically after an ambiguous provider response.
 export class GmailReadError extends Error {
-  constructor(public readonly status: number) {
+  constructor(public readonly status: number, public readonly reason: 'rate limit' | 'permissions' | 'quota' | 'policy' | '' = '') {
     super('Gmail read failed (' + status + ')');
     this.name = 'GmailReadError';
   }
@@ -23,12 +23,22 @@ export async function gmailRead<T>(
       continue;
     }
     if (res.ok) return res.json() as Promise<T>;
-    if (!(res.status === 429 || res.status >= 500) || attempt === 2) throw new GmailReadError(res.status);
+    // Only use allowlisted categories. Never persist provider messages or account details.
+    let reason: GmailReadError['reason'] = '';
+    if (res.status === 403) {
+      const payload = await res.json().catch(() => null);
+      const code = payload?.error?.errors?.[0]?.reason;
+      if (code === 'rateLimitExceeded' || code === 'userRateLimitExceeded') reason = 'rate limit';
+      if (code === 'insufficientPermissions' || code === 'forbidden') reason = 'permissions';
+      if (code === 'dailyLimitExceeded' || code === 'quotaExceeded') reason = 'quota';
+      if (code === 'domainPolicy') reason = 'policy';
+    }
+    if (!(reason === 'rate limit' || res.status === 429 || res.status >= 500) || attempt === 2) throw new GmailReadError(res.status, reason);
     const retryAfter = res.headers.get('retry-after');
     const seconds = retryAfter === null ? NaN : Number(retryAfter);
     const retryMs = Number.isFinite(seconds) ? seconds * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : 0;
     // Do not retry ahead of a long provider-specified rate-limit delay.
-    if (retryMs > 2000) throw new GmailReadError(res.status);
+    if (retryMs > 2000) throw new GmailReadError(res.status, reason);
     await pause(Math.max(250 * 2 ** attempt, Number.isFinite(retryMs) ? retryMs : 0));
   }
   throw new Error('Gmail read unavailable');
