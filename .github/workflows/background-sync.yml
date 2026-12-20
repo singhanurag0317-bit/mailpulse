@@ -1,0 +1,52 @@
+name: MailPulse background sync
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/background-sync.yml
+permissions:
+  id-token: write
+concurrency:
+  group: mailpulse-background-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'singhanurag0317-bit/mailpulse' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SYNC_URL: https://mailpulse-omega.vercel.app/api/sync
+    steps:
+      - name: Sync connected Gmail accounts
+        shell: bash
+        run: |
+          set -euo pipefail
+          result="$(mktemp)"
+          trap 'rm -f "$result"' EXIT
+          # During first rollout, production may still be serving the old route.
+          for attempt in 1 2 3 4 5 6; do
+            token="$(curl --fail --silent --show-error --get \
+              --header "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              --data-urlencode "audience=${SYNC_URL}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -er '.value')"
+            echo "::add-mask::$token"
+            status="$(curl --silent --show-error --max-time 180 --request POST \
+              --header "Authorization: Bearer $token" \
+              --output "$result" --write-out '%{http_code}' "$SYNC_URL")"
+            unset token
+            if [[ "$status" == 401 && "$GITHUB_EVENT_NAME" == push && "$attempt" != 6 ]]; then
+              sleep 30
+              continue
+            fi
+            break
+          done
+          # The runner's public log must never include mailbox contents or account addresses.
+          if [[ "$status" != 200 ]]; then
+            echo "Sync failed or incomplete (HTTP $status). Check MailPulse account diagnostics."
+            exit 1
+          fi
+          jq -e '.ok == true and (.accountsChecked | type == "number") and .accountsChecked > 0 and .failedAccounts == 0 and .failedThreads == 0 and (.synced | type == "number") and (.newThreads | type == "number")' "$result" >/dev/null
+          echo "Background sync completed successfully."

@@ -10,7 +10,7 @@ mailpulse/
 ├── apps/web/            # Next.js 15 + Tailwind CSS command center + Gmail/Supabase/FCM API routes
 ├── apps/mobile/         # Standalone Expo (React Native) Android app with FCM push + free APK profile
 ├── supabase/schema.sql  # Free-tier Postgres schema (metadata-only, RLS enabled, encrypted tokens)
-└── SETUP_FREE_CLOUD.md  # Complete $0/month setup guide (OAuth, Supabase, Vercel, cron-job.org, FCM, APK)
+└── SETUP_FREE_CLOUD.md  # Complete $0/month setup guide (OAuth, Supabase, Vercel, background sync, FCM, APK)
 ```
 
 ## Try the sample inbox (no account needed)
@@ -45,7 +45,7 @@ Follow [SETUP_FREE_CLOUD.md](./SETUP_FREE_CLOUD.md) to wire up:
 1. Supabase Postgres database (`supabase/schema.sql`), followed by the optional [tracker migration](supabase/migrations/20261219_application_tracker.sql) and [sync checkpoint migration](supabase/migrations/20261220_sync_checkpoint.sql)
 2. Google Cloud OAuth 2.0 (Gmail API enabled)
 3. Vercel Hobby deployment
-4. Free 5-minute background sync (`cron-job.org`)
+4. Background Gmail sync every 10 minutes (GitHub Actions for the original deployment, or an external scheduler for other installations)
 5. Free Firebase Cloud Messaging (FCM) push notifications + Android `.apk` build via Expo EAS
 
 ## Hiring signals
