@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { Feather } from '@expo/vector-icons';
+import { Icon } from './src/Icon';
 import {
   API_BASE_URL,
   buildGoogleCalendarUrl,
@@ -73,7 +73,7 @@ const VIEW_TITLES: Record<ActiveView, string> = {
 const NAV_ITEMS: {
   id: ActiveView;
   label: string;
-  icon: React.ComponentProps<typeof Feather>['name'];
+  icon: React.ComponentProps<typeof Icon>['name'];
 }[] = [
   { id: 'priority', label: 'Important', icon: 'bookmark' },
   { id: 'unified', label: 'Inbox', icon: 'inbox' },
@@ -623,13 +623,24 @@ export default function App() {
         <StatusBar style={darkMode ? 'light' : 'dark'} />
 
         <View style={styles.header}>
-          {connected && <Pressable accessibilityLabel="Open navigation" style={styles.iconBtn} onPress={openDrawer}><Feather name="menu" size={22} color={c.ink}/></Pressable>}
-          <Text style={[styles.brand,{color:c.accent, flex:1, marginLeft:10}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
-          {connected && <Pressable accessibilityLabel="Refresh Gmail" style={styles.iconBtn} disabled={syncing} onPress={() => void handleSync()}>
-            {syncing ? <ActivityIndicator color={c.accent}/> : <Feather name="refresh-cw" size={20} color={c.accent}/>}
-          </Pressable>}
-          <Pressable accessibilityLabel="Toggle dark mode" style={[styles.iconBtn,{marginLeft:8}]} onPress={() => setDarkMode(v=>!v)}>
-            <Feather name={darkMode ? 'sun' : 'moon'} size={20} color={c.ink}/>
+          {connected && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Open navigation" style={styles.toolButton} onPress={openDrawer}>
+              <Icon name="menu" size={21} color={c.ink}/>
+              <Text style={styles.toolText}>Menu</Text>
+            </Pressable>
+          )}
+          <Text style={[styles.brand,{color:c.accent, flex:1, marginHorizontal:8}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
+          {connected && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh Gmail" accessibilityState={{busy:syncing}}
+              style={[styles.toolButton,{backgroundColor:c.accent,borderColor:c.accent}]} disabled={syncing} onPress={() => void handleSync()}>
+              {syncing ? <ActivityIndicator size="small" color={c.accentText}/> : <Icon name="refresh-cw" size={20} color={c.accentText}/>}
+              <Text style={[styles.toolText,{color:c.accentText}]}>{syncing ? 'Syncing' : 'Refresh'}</Text>
+            </Pressable>
+          )}
+          <Pressable accessibilityRole="button" accessibilityLabel={darkMode ? 'Use light mode' : 'Use dark mode'}
+            style={[styles.toolButton,{marginLeft:8}]} onPress={() => setDarkMode(v=>!v)}>
+            <Icon name={darkMode ? 'sun' : 'moon'} size={20} color={c.ink}/>
+            <Text style={styles.toolText}>{darkMode ? 'Light' : 'Dark'}</Text>
           </Pressable>
         </View>
         {offline && <Text style={{padding:8, color:c.danger}}>Connection lost. Refresh to retry.</Text>}
@@ -639,7 +650,7 @@ export default function App() {
           <View style={styles.emptyWrap}>
             <View style={styles.emptyCard}>
               <View style={[styles.rowCenter, { gap: 8, marginBottom: 4 }]}>
-                <Feather name="lock" size={18} color={c.ink} />
+                <Icon name="lock" size={18} color={c.ink} />
                 <Text style={styles.emptyTitle}>
                   {needsKey ? 'Unlock MailPulse' : 'Connect your Gmail accounts'}
                 </Text>
@@ -749,10 +760,10 @@ export default function App() {
                 <View key={rem.id} style={styles.card}>
                   <View style={styles.rowBetweenTop}>
                     <Pressable
-                      onPress={() => void handleToggleReminder(rem.id, true)}
+                      accessibilityLabel="Mark complete" onPress={() => void handleToggleReminder(rem.id, true)}
                       style={{ marginTop: 2, marginRight: 10 }}
                     >
-                      <Feather name="circle" size={18} color={c.muted} />
+                      <Icon name="circle" size={18} color={c.muted} />
                     </Pressable>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.cardSubject}>{rem.title}</Text>
@@ -780,10 +791,10 @@ export default function App() {
                       </View>
                     </View>
                     <Pressable
-                      onPress={() => void handleDeleteReminder(rem.id)}
+                      accessibilityLabel="Delete reminder" onPress={() => void handleDeleteReminder(rem.id)}
                       hitSlop={8}
                     >
-                      <Feather name="trash-2" size={20} color={c.danger} />
+                      <Icon name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -802,7 +813,7 @@ export default function App() {
                         style={[styles.rowCenter, { flex: 1, gap: 8 }]}
                         onPress={() => void handleToggleReminder(rem.id, false)}
                       >
-                        <Feather name="check-circle" size={16} color={c.ink} />
+                        <Icon name="check-circle" size={16} color={c.ink} />
                         <Text
                           style={[
                             styles.cardSubject,
@@ -813,8 +824,8 @@ export default function App() {
                           {rem.title}
                         </Text>
                       </Pressable>
-                      <Pressable onPress={() => void handleDeleteReminder(rem.id)} hitSlop={8}>
-                        <Feather name="trash-2" size={15} color={c.muted} />
+                      <Pressable accessibilityLabel="Delete reminder" onPress={() => void handleDeleteReminder(rem.id)} hitSlop={8}>
+                        <Icon name="trash-2" size={15} color={c.muted} />
                       </Pressable>
                     </View>
                   </View>
@@ -828,21 +839,21 @@ export default function App() {
               <View style={styles.rowBetween}>
                 <Text style={styles.viewTitle}>{VIEW_TITLES[activeView]}</Text>
                 <Pressable style={[styles.primaryBtn,styles.rowCenter,{gap:6}]} onPress={() => openCompose()} disabled={!accounts.length}>
-                  <Feather name="edit" size={17} color={c.accentText}/><Text style={styles.primaryBtnText}>Compose</Text>
+                  <Icon name="edit" size={17} color={c.accentText}/><Text style={styles.primaryBtnText}>Compose</Text>
                 </Pressable>
               </View>
               <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.accountBar}>
-                {selectedAccount ? <View style={[styles.accountDot,{backgroundColor:dot(selectedAccount.id)}]}/> : <Feather name="layers" size={19} color={c.accent}/>}
+                {selectedAccount ? <View style={[styles.accountDot,{backgroundColor:dot(selectedAccount.id)}]}/> : <Icon name="layers" size={19} color={c.accent}/>}
                 <View style={{flex:1}}>
                   <Text style={styles.address}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
                   <Text style={styles.meta}>{selectedAccount?.syncStatus === 'error' ? 'Sync needs attention' : selectedAccount?.lastSyncedAt ? 'Synced ' + formatRelativeTime(selectedAccount.lastSyncedAt) : 'Tap to switch mailbox'}</Text>
                 </View>
-                <Feather name="chevron-down" size={21} color={c.accent}/>
+                <Icon name="chevron-down" size={21} color={c.accent}/>
               </Pressable>
               <View style={styles.searchBar}>
-                <Feather name="search" size={18} color={c.muted}/>
+                <Icon name="search" size={18} color={c.muted}/>
                 <TextInput style={styles.searchInput} value={searchQuery} onChangeText={setSearchQuery} placeholder="Search sender, subject or text" placeholderTextColor={c.muted} maxLength={160}/>
-                {!!searchQuery && <Pressable accessibilityLabel="Clear search" onPress={()=>setSearchQuery('')}><Feather name="x-circle" size={22} color={c.ink}/></Pressable>}
+                {!!searchQuery && <Pressable accessibilityLabel="Clear search" onPress={()=>setSearchQuery('')}><Icon name="x-circle" size={22} color={c.ink}/></Pressable>}
               </View>
               <View style={styles.chipRow}>
                 {['All','Unread','Files'].map(f => <Pressable key={f} accessibilityState={{selected:f===filter}} onPress={()=>setFilter(f)} style={[styles.chip,{flex:1},filter===f && styles.chipActive]}>
@@ -869,7 +880,7 @@ export default function App() {
                 }
                 ListEmptyComponent={
                   <View style={styles.emptyWrap}>
-                    <Feather name="inbox" size={24} color={c.muted} />
+                    <Icon name="inbox" size={24} color={c.muted} />
                     <Text style={[styles.emptyTitle, { marginTop: 10, fontSize: 14 }]}>
                       No emails here
                     </Text>
@@ -914,7 +925,7 @@ export default function App() {
 
                     <Text style={[styles.address,{fontSize:13,marginTop:7}]}>{item.accountEmail}</Text>
                     <View style={styles.threadFooter}>
-                      <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap', flex: 1 }]}>
+                      <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap', flexGrow: 1, flexShrink: 1 }]}>
                         {item.priorityTier === 'P1' && (
                           <Text style={styles.impBadge}>Important</Text>
                         )}
@@ -923,18 +934,20 @@ export default function App() {
                         )}
 
                         {item.hasAttachments ? (
-                          <Feather name="paperclip" size={11} color={c.muted} />
+                          <Icon name="paperclip" size={16} color={c.muted} />
                         ) : null}
                         {item.extractedEvents?.length > 0 ? (
-                          <Feather name="calendar" size={11} color={c.muted} />
+                          <Icon name="calendar" size={16} color={c.muted} />
                         ) : null}
                       </View>
 
                       <View style={[styles.rowCenter, { gap: 8 }]}>
                         <Pressable accessibilityLabel={item.isStarred ? 'Unstar' : 'Star'}
-                          style={[styles.iconBtn, item.isStarred && {backgroundColor:c.accent}]}
+                          accessibilityRole="button" accessibilityState={{selected:item.isStarred}}
+                          style={[styles.secondaryBtn,styles.rowCenter,{gap:5}, item.isStarred && {backgroundColor:c.accent,borderColor:c.accent}]}
                           onPress={() => void handleAction(item.id, item.isStarred ? 'unstar' : 'star')}>
-                          <Feather name="star" size={20} color={item.isStarred ? c.accentText : c.accent}/>
+                          <Icon name="star" size={17} color={item.isStarred ? c.accentText : c.accent}/>
+                          <Text style={[styles.secondaryBtnText,item.isStarred && {color:c.accentText}]}>{item.isStarred ? 'Unstar' : 'Star'}</Text>
                         </Pressable>
                         <Pressable style={styles.secondaryBtn} onPress={() => void handleAction(item.id, item.isArchived ? 'unarchive' : 'archive')}>
                           <Text style={styles.secondaryBtnText}>{item.isArchived ? 'Restore' : 'Archive'}</Text>
@@ -955,7 +968,7 @@ export default function App() {
             const color = active ? c.accent : c.muted;
             return <Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:active}} onPress={()=>switchView(id)}
               style={{flex:1,alignItems:'center',paddingVertical:10,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
-              <Feather name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:12,fontWeight:'600'}}>{tab.label}</Text>
+              <Icon name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:12,fontWeight:'600'}}>{tab.label}</Text>
             </Pressable>;
           })}
         </View>}
@@ -971,7 +984,7 @@ export default function App() {
                     <View style={[styles.accountDot,{backgroundColor:a.id?dot(a.id):c.accent}]}/>
                     <View style={{flex:1}}><Text style={styles.address}>{a.email}</Text>
                     {a.lastSyncedAt && <Text style={styles.meta}>Synced {formatRelativeTime(a.lastSyncedAt)}</Text>}</View>
-                    {selectedAccountId===a.id && <Feather name="check" color={c.accent} size={21}/>}
+                    {selectedAccountId===a.id && <Icon name="check" color={c.accent} size={21}/>}
                   </Pressable>)}
               </ScrollView>
               <Pressable style={styles.primaryBtnFull} onPress={()=>{setPicker(false);setAccountsOpen(true);}}><Text style={styles.primaryBtnText}>Manage accounts</Text></Pressable>
@@ -989,11 +1002,11 @@ export default function App() {
               <SafeAreaView style={{ flex: 1 }}>
                 <View style={styles.drawerBrandRow}>
                   <View style={[styles.rowCenter, { gap: 8 }]}>
-                    <Feather name="mail" size={16} color={c.ink} />
+                    <Icon name="mail" size={16} color={c.ink} />
                     <Text style={styles.brand}>MailPulse</Text>
                   </View>
-                  <Pressable onPress={closeDrawer} hitSlop={8}>
-                    <Feather name="x" size={18} color={c.muted} />
+                  <Pressable accessibilityLabel="Close menu" onPress={closeDrawer} hitSlop={8}>
+                    <Icon name="x" size={18} color={c.muted} />
                   </Pressable>
                 </View>
 
@@ -1004,7 +1017,7 @@ export default function App() {
                     disabled={accounts.length === 0}
                   >
                     <View style={[styles.rowCenter, { justifyContent: 'center', gap: 8 }]}>
-                      <Feather name="edit" size={14} color={c.accentText} />
+                      <Icon name="edit" size={14} color={c.accentText} />
                       <Text style={styles.primaryBtnText}>Compose</Text>
                     </View>
                   </Pressable>
@@ -1020,7 +1033,7 @@ export default function App() {
                         onPress={() => void switchView(item.id)}
                         style={[styles.drawerItem, active && styles.drawerItemActive]}
                       >
-                        <Feather
+                        <Icon
                           name={item.icon}
                           size={16}
                           color={active ? c.ink : c.muted}
@@ -1112,11 +1125,11 @@ export default function App() {
                       setRulesOpen(true);
                     }}
                   >
-                    <Feather name="sliders" size={20} color={c.muted} />
+                    <Icon name="sliders" size={20} color={c.muted} />
                     <Text style={styles.drawerItemText}>Priority Rules</Text>
                   </Pressable>
                   <Pressable style={styles.drawerItem} onPress={handleLock}>
-                    <Feather name="log-out" size={20} color={c.muted} />
+                    <Icon name="log-out" size={20} color={c.muted} />
                     <Text style={styles.drawerItemText}>Lock App</Text>
                   </Pressable>
                 </View>
@@ -1190,7 +1203,7 @@ export default function App() {
                     }
                   >
                     <View style={[styles.rowCenter, { gap: 6 }]}>
-                      <Feather name="corner-up-left" size={13} color={c.ink} />
+                      <Icon name="corner-up-left" size={13} color={c.ink} />
                       <Text style={styles.secondaryBtnText}>Reply</Text>
                     </View>
                   </Pressable>
@@ -1206,7 +1219,7 @@ export default function App() {
                     }
                   >
                     <View style={[styles.rowCenter, { gap: 6 }]}>
-                      <Feather name="corner-up-right" size={13} color={c.ink} />
+                      <Icon name="corner-up-right" size={13} color={c.ink} />
                       <Text style={styles.secondaryBtnText}>Forward</Text>
                     </View>
                   </Pressable>
@@ -1216,7 +1229,7 @@ export default function App() {
                 {selected.extractedEvents?.length > 0 && (
                   <View style={styles.card}>
                     <View style={[styles.rowCenter, { gap: 6, marginBottom: 8 }]}>
-                      <Feather name="calendar" size={13} color={c.muted} />
+                      <Icon name="calendar" size={13} color={c.muted} />
                       <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
                         Dates found in this email
                       </Text>
@@ -1301,7 +1314,7 @@ export default function App() {
                                   )
                                 }
                               >
-                                <Feather name="paperclip" size={13} color={c.ink} />
+                                <Icon name="paperclip" size={13} color={c.ink} />
                                 <Text
                                   style={{ color: c.ink, fontSize: 12, flex: 1 }}
                                   numberOfLines={1}
@@ -1492,8 +1505,8 @@ export default function App() {
           <SafeAreaView style={styles.root}>
             <View style={styles.header}>
               <Text style={styles.brand}>Priority Rules</Text>
-              <Pressable onPress={() => setRulesOpen(false)} hitSlop={8}>
-                <Feather name="x" size={18} color={c.ink} />
+              <Pressable accessibilityLabel="Close rules" onPress={() => setRulesOpen(false)} hitSlop={8}>
+                <Icon name="x" size={18} color={c.ink} />
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.detailPad}>
@@ -1595,8 +1608,8 @@ export default function App() {
                         {rule.pattern}
                       </Text>
                     </View>
-                    <Pressable onPress={() => void handleDeleteRule(rule.id)} hitSlop={8}>
-                      <Feather name="trash-2" size={20} color={c.danger} />
+                    <Pressable accessibilityLabel="Delete rule" onPress={() => void handleDeleteRule(rule.id)} hitSlop={8}>
+                      <Icon name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -1615,8 +1628,8 @@ export default function App() {
           <SafeAreaView style={styles.root}>
             <View style={styles.header}>
               <Text style={styles.brand}>Gmail Accounts</Text>
-              <Pressable onPress={() => setAccountsOpen(false)} hitSlop={8}>
-                <Feather name="x" size={18} color={c.ink} />
+              <Pressable accessibilityLabel="Close accounts" onPress={() => setAccountsOpen(false)} hitSlop={8}>
+                <Icon name="x" size={18} color={c.ink} />
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.detailPad}>
@@ -1644,10 +1657,10 @@ export default function App() {
                       </Text>
                     </View>
                     <Pressable
-                      onPress={() => Alert.alert('Disconnect Gmail?',acc.email,[{text:'Cancel'},{text:'Disconnect',style:'destructive',onPress:()=>void handleDisconnectAccount(acc.id)}])}
+                      accessibilityLabel="Disconnect account" onPress={() => Alert.alert('Disconnect Gmail?',acc.email,[{text:'Cancel'},{text:'Disconnect',style:'destructive',onPress:()=>void handleDisconnectAccount(acc.id)}])}
                       hitSlop={8}
                     >
-                      <Feather name="trash-2" size={20} color={c.danger} />
+                      <Icon name="trash-2" size={20} color={c.danger} />
                     </Pressable>
                   </View>
                 </View>
@@ -1692,7 +1705,8 @@ function makeStyles(c: ThemeColors) {
       borderBottomColor: c.line,
     },
     brand: { color: c.ink, fontSize: 22, fontWeight: '700' },
-    iconBtn: {width:44,height:44,alignItems:'center',justifyContent:'center',borderColor:c.control,borderWidth:1,borderRadius:12,backgroundColor:c.panel},
+    toolText: {fontSize:12,fontWeight:'700',color:c.ink},
+    toolButton: {minWidth:50,minHeight:52,paddingVertical:5,paddingHorizontal:7,gap:3,alignItems:'center',justifyContent:'center',borderColor:c.control,borderWidth:1,borderRadius:12,backgroundColor:c.panel},
     address: {color:c.accent,fontSize:15,fontWeight:'700',flexShrink:1},
     accountBar: {flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius:12,backgroundColor:c.accentSoft,borderWidth:1,borderColor:c.accent},
     searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:44,borderRadius:10,borderWidth:1,borderColor:c.control,backgroundColor:c.canvas},
@@ -1782,7 +1796,7 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: 12,
     },
     threadFooter: {
-      flexDirection: 'row',
+      flexDirection: 'row', flexWrap:'wrap', gap:6,
       alignItems: 'center',
       justifyContent: 'space-between',
       marginTop: 8,
