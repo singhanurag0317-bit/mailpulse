@@ -9,8 +9,9 @@
   --bg-elevated: #f4f4f5;
   --border-line: #e4e4e7;
   --text-ink: #18181b;
-  --text-muted: #71717a;
-  --accent: #18181b;
+  --text-muted: #52525b;
+  --accent: #1d4ed8;
+  --control: #71717a;
   --accent-fg: #ffffff;
 }
 
@@ -22,8 +23,9 @@
   --border-line: #2e2e33;
   --text-ink: #f4f4f5;
   --text-muted: #a1a1aa;
-  --accent: #f4f4f5;
-  --accent-fg: #18181b;
+  --accent: #93c5fd;
+  --accent-fg: #172554;
+  --control: #71717a;
 }
 
 html,
@@ -63,7 +65,7 @@ body {
 /* Shared controls: demo, locked/setup screens and live workspace use the same tokens. */
 @layer components {
 .icon-button {
-  @apply inline-flex items-center justify-center rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink disabled:opacity-40;
+  @apply inline-flex items-center justify-center rounded-lg border border-line bg-elevated p-2 text-ink hover:bg-panel hover:text-ink disabled:opacity-40;
 }
 
 .nav-item {
@@ -75,7 +77,8 @@ body {
 }
 
 .btn-secondary {
-  @apply rounded-lg border border-line bg-panel px-4 py-2 text-sm font-medium text-ink hover:bg-elevated;
+  @apply rounded-lg border bg-panel px-4 py-2 text-sm font-semibold text-ink hover:bg-elevated;
+  border-color: var(--control);
 }
 
 }

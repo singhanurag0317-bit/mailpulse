@@ -14,8 +14,8 @@ Notifications.setNotificationHandler({
 /**
  * Registers the Android device's native FCM token (100% free tier) with MailPulse backend.
  */
-export async function setupAndroidPushNotifications(): Promise<void> {
-  if (!Device.isDevice || Platform.OS !== 'android') return;
+export async function setupAndroidPushNotifications(): Promise<boolean> {
+  if (!Device.isDevice || Platform.OS !== 'android') return false;
 
   await Notifications.setNotificationChannelAsync('priority', {
     name: 'Important Emails (P1/P2)',
@@ -30,14 +30,15 @@ export async function setupAndroidPushNotifications(): Promise<void> {
     const { status } = await Notifications.requestPermissionsAsync();
     finalStatus = status;
   }
-  if (finalStatus !== 'granted') return;
+  if (finalStatus !== 'granted') return false;
 
   try {
     const deviceToken = await Notifications.getDevicePushTokenAsync();
     if (typeof deviceToken.data === 'string' && deviceToken.data.length > 10) {
-      await registerPushToken(deviceToken.data);
+      return await registerPushToken(deviceToken.data);
     }
   } catch {
     // FCM google-services.json required for production APK push delivery
   }
+  return false;
 }

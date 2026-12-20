@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { applicationCandidate } from '@mailpulse/shared';
 import { NextRequest, NextResponse } from 'next/server';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
 import { decryptSecret } from '@/lib/crypto';
@@ -53,6 +54,7 @@ export async function GET(
         accountColor: account.color,
         gmailThreadId: row.gmail_thread_id,
         subject: row.subject,
+        applicationCandidate: applicationCandidate(String(row.id), String(row.subject || ''), String(row.snippet || '')),
         snippet: row.snippet,
         fromName: row.from_name,
         fromEmail: row.from_email,
