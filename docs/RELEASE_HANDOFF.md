@@ -14,7 +14,7 @@
 - Shared TypeScript package: deterministic scoring, hiring hints, date extraction, CSV and reply-recipient logic.
 - Supabase/Postgres: one owner; service-role API access, RLS on metadata tables, encrypted Gmail refresh tokens. No anonymous or browser-direct data access intended.
 - Expo Android: source client and build profile; native runtime/device checks remain required.
-- Gmail: OAuth account connection, API thread metadata and on-demand full content/actions. Background synchronization is currently bounded, not a complete incremental history implementation.
+- Gmail: OAuth account connection, API thread metadata and on-demand full content/actions. Background synchronization uses a bounded recent-inbox bootstrap and cache reconciliation. Applying the optional sync-checkpoint migration enables Gmail history deltas; provider-level validation is still required.
 
 | Method | Endpoint | Contract |
 |---|---|---|
@@ -31,11 +31,11 @@ The tracker migration is additive. A source ID is unique for that tracker record
 
 ## Staging checklist — before calling a live release complete
 
-- [ ] Create a disposable Supabase staging project and apply the base schema and tracker migration. Verify direct anon/authenticated DB access is denied; service-role tracker CRUD succeeds; unique source constraint, history trigger and stale update behavior work on genuine Postgres.
-- [ ] Configure separate Google OAuth credentials and a synthetic, owner-authorized Gmail account. Verify OAuth connect, account isolation, full thread, reply/forward, attachment, read, star, archive, snooze, unarchive, and partial sync. Use only synthetic messages and an explicit test recipient. Do not touch personal mail.
+- [ ] Create a disposable Supabase staging project and apply the base schema, tracker migration and sync-checkpoint migration. Verify direct anon/authenticated DB access is denied; service-role tracker CRUD succeeds; unique source constraint, history trigger and stale update behavior work on genuine Postgres.
+- [ ] Configure separate Google OAuth credentials and a synthetic, owner-authorized Gmail account. Verify OAuth connect, account isolation, full thread, reply/forward, attachment, read, star, archive, snooze, unarchive, and partial sync. Verify cursor progression across pages, expired history, out-of-window archived/deleted threads, concurrent sync, temporary provider failures and interrupted batches. Use only synthetic messages and an explicit test recipient. Do not touch personal mail.
 - [ ] Verify dates, timezone ambiguity, calendar links and reminders in a staging timezone. Confirm old cached extracts are resynced. No automatic reminder delivery is claimed.
 - [ ] Verify Android dependency installation, typecheck, signed test APK, login, mailbox actions, reconnect, push and attachment access on a real device. Never compile an owner key into the APK.
-- [ ] Review privacy/retention, dependency advisories, access-key rotation, deployment logs and rollback before wider availability. The production database migration requires the owner's controlled deployment step.
+- [ ] Review privacy/retention, dependency advisories, access-key rotation, deployment logs and rollback before wider availability. The production database migrations require the owner's controlled deployment step.
 - [ ] Only claim features in the résumé that the owner can demonstrate and explain.
 
 ## Interview preparation

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
+import { WorkspaceTheme } from '../components/WorkspaceTheme';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -32,7 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body className="font-sans antialiased overflow-hidden bg-canvas text-ink">
-        {children}
+        <WorkspaceTheme>{children}</WorkspaceTheme>
       </body>
     </html>
   );

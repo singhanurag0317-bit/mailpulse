@@ -1,4 +1,5 @@
 import { AttachmentMeta, ThreadMessage } from '@mailpulse/shared';
+import { collectHistory, gmailRead, type HistoryPage } from './gmail-sync';
 
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -213,13 +214,7 @@ export async function gmailListThreadIds(
     maxResults: String(maxResults),
     q: query,
   });
-  const res = await fetch(`${GMAIL_API}/threads?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    throw new Error(`Gmail list threads failed: ${await res.text()}`);
-  }
-  const data = (await res.json()) as { threads?: { id: string }[] };
+  const data = await gmailRead<{ threads?: { id: string }[] }>(`${GMAIL_API}/threads?${params.toString()}`, accessToken);
   return (data.threads || []).map((t) => t.id);
 }
 
@@ -229,13 +224,21 @@ export async function gmailGetThread(
   format: 'metadata' | 'full' = 'full'
 ): Promise<GmailThreadRaw> {
   const params = new URLSearchParams({ format });
-  const res = await fetch(`${GMAIL_API}/threads/${threadId}?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+  return gmailRead<GmailThreadRaw>(`${GMAIL_API}/threads/${encodeURIComponent(threadId)}?${params.toString()}`, accessToken);
+}
+
+export async function gmailGetHistoryId(accessToken: string): Promise<string> {
+  const profile = await gmailRead<{ historyId: string }>(`${GMAIL_API}/profile`, accessToken);
+  if (typeof profile.historyId !== 'string' || !/^[0-9]+$/.test(profile.historyId)) throw new Error('Missing Gmail history checkpoint');
+  return profile.historyId;
+}
+
+export async function gmailGetHistoryDelta(accessToken: string, start: string) {
+  return collectHistory(start, async (historyId, pageToken) => {
+    const params = new URLSearchParams({ startHistoryId: historyId, maxResults: '50' });
+    if (pageToken) params.set('pageToken', pageToken);
+    return gmailRead<HistoryPage>(`${GMAIL_API}/history?${params.toString()}`, accessToken);
   });
-  if (!res.ok) {
-    throw new Error(`Gmail get thread failed: ${await res.text()}`);
-  }
-  return res.json();
 }
 
 export async function gmailModifyThreadLabels(

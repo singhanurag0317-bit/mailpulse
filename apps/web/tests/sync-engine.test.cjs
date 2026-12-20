@@ -1,0 +1,112 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const db = require('../.test-build/supabase.js');
+const gmail = require('../.test-build/gmail.js');
+const crypto = require('../.test-build/crypto.js');
+const push = require('../.test-build/push.js');
+const { GmailReadError } = require('../.test-build/gmail-sync.js');
+const { syncAllGmailAccounts } = require('../.test-build/sync-engine.js');
+
+// A small in-memory query adapter, deliberately not a Postgres/RLS test.
+// No network or real OAuth tokens are used.
+function fixture({ account = {}, threads = [], inbox = ['new'], delta, getThread, failSave = false } = {}) {
+  const rows = {
+    email_accounts: [{ id:'acct', email:'mail@example.invalid', label:'Test', encrypted_refresh_token:'synthetic', sync_status:'ok', sync_history_id:'100', updated_at:'2020-01-01T00:00:00Z', ...account }],
+    email_threads: threads.map(t=>({ id:t.gmail_thread_id, account_id:'acct', is_trashed:false, updated_at:'2020-01-01T00:00:00Z', ...t })),
+    priority_rules: [],
+  };
+  const calls = [];
+  let version = 0;
+  db.getSupabaseAdmin = () => ({ from: table => {
+    let mode = 'read', payload, count = Infinity, filters = [], single = false;
+    const builder = {
+      select: () => builder,
+      eq: (key,val) => { filters.push(row=>row[key]===val); return builder; },
+      in: (key,vals) => { filters.push(row=>vals.includes(row[key])); return builder; },
+      lt: (key,val) => { filters.push(row=>row[key]<val); return builder; },
+      order: () => builder,
+      limit: n => {count=n; return builder;},
+      update: val => {mode='update';payload=val;return builder;},
+      upsert: val => {mode='upsert';payload=val;return builder;},
+      maybeSingle: () => {single=true; return builder;},
+      single: () => {single=true;return builder;},
+      then: (resolve,reject) => Promise.resolve().then(() => {
+        let selected = rows[table].filter(row=>filters.every(f=>f(row))).slice(0,count);
+        if (mode==='update') {
+          for (const row of selected) Object.assign(row,payload,{updated_at:new Date(Date.now()+ ++version).toISOString()});
+        }
+        if (mode==='upsert') {
+          if (failSave) return {data:null,error:{message:'mock failure'}};
+          let row=rows[table].find(r=>r.account_id===payload.account_id && r.gmail_thread_id===payload.gmail_thread_id);
+          if (!row) {row={id:payload.gmail_thread_id};rows[table].push(row);}
+          Object.assign(row,payload,{updated_at:new Date(Date.now()+ ++version).toISOString()});
+          selected=[row];
+        }
+        return {data:single ? (selected[0] ? {...selected[0]} : null) : selected.map(r=>({...r})),error:null};
+      }).then(resolve,reject),
+    };
+    return builder;
+  } });
+  crypto.decryptSecret = () => 'synthetic';
+  gmail.refreshAccessToken = async () => 'synthetic';
+  gmail.gmailGetHistoryId = async () => { calls.push('profile'); return '150'; };
+  gmail.gmailListThreadIds = async () => { calls.push('inbox'); return inbox; };
+  gmail.gmailGetHistoryDelta = async (_, cursor) => { calls.push('history:'+cursor); return delta ? delta() : {threadIds:['new'],checkpoint:'120',morePending:false}; };
+  gmail.gmailGetThread = async (_,id) => {
+    calls.push('thread:'+id);
+    if (getThread) return getThread(id);
+    return rawThread(id,['INBOX','UNREAD']);
+  };
+  push.sendPriorityPushNotification = async () => ({sent:0});
+  delete process.env.GMAIL_PUBSUB_TOPIC;
+  return {rows,calls};
+}
+function rawThread(id, labels) {
+  return {id,messages:[{id:'m-'+id,threadId:id,labelIds:labels,snippet:'Synthetic message',internalDate:'1797724800000',payload:{headers:[{name:'From',value:'Synthetic <mail@example.invalid>'},{name:'Subject',value:'Synthetic message'}]}}]};
+}
+test('incremental sync advances checkpoint only after all saves; reconciles confirmed missing rows', async () => {
+  const f=fixture({threads:[{gmail_thread_id:'old'}],delta:()=>({threadIds:['new','old','sent'],checkpoint:'120',morePending:false}),getThread:id=>{
+    if(id==='old') throw new GmailReadError(404);
+    return rawThread(id,id==='sent'?['SENT']:['INBOX','UNREAD']);
+  }});
+  const result = await syncAllGmailAccounts();
+  assert.equal(result[0].synced,2);
+  assert.equal(result[0].error,undefined);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'120');
+  assert.equal(f.rows.email_threads.find(t=>t.gmail_thread_id==='old').is_trashed,true);
+  assert.equal(f.rows.email_threads.some(t=>t.gmail_thread_id==='sent'),false);
+  assert.deepEqual(f.calls.sort(),['history:100','thread:new','thread:old','thread:sent'].sort());
+});
+test('failed save never advances cursor or successful sync timestamp', async () => {
+  const f=fixture({failSave:true,account:{last_synced_at:'2020-01-01T00:00:00Z'}});
+  const result=await syncAllGmailAccounts();
+  assert.equal(result[0].failedThreads,1);
+  assert.ok(result[0].error);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
+  assert.equal(f.rows.email_accounts[0].last_synced_at,'2020-01-01T00:00:00Z');
+  assert.equal(f.rows.email_accounts[0].sync_status,'error');
+});
+test('expired Gmail cursor captures profile before bounded bootstrap; old schema remains usable', async () => {
+  const f=fixture({delta:()=>{throw new GmailReadError(404);}});
+  await syncAllGmailAccounts();
+  assert.deepEqual(f.calls.slice(0,3),['history:100','profile','inbox']);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'150');
+  const old=fixture();
+  delete old.rows.email_accounts[0].sync_history_id;
+  const result=await syncAllGmailAccounts();
+  assert.equal(result[0].error,undefined);
+  assert.deepEqual(old.calls,['inbox','thread:new']);
+  assert.equal('sync_history_id' in old.rows.email_accounts[0],false);
+});
+test('another running sync is not overwritten; partial history progress is reported as incomplete', async () => {
+  const busy=fixture({account:{sync_status:'syncing',updated_at:new Date().toISOString()}});
+  const result=await syncAllGmailAccounts();
+  assert.match(result[0].error,/already in progress/);
+  assert.deepEqual(busy.calls,[]);
+  assert.equal(busy.rows.email_accounts[0].sync_status,'syncing');
+  const backlog=fixture({delta:()=>({threadIds:['new'],checkpoint:'105',morePending:true})});
+  const partial=await syncAllGmailAccounts();
+  assert.match(partial[0].error,/pending/);
+  assert.equal(backlog.rows.email_accounts[0].sync_history_id,'105');
+  assert.equal(backlog.rows.email_accounts[0].last_synced_at,undefined);
+});

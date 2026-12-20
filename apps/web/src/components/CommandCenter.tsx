@@ -7,12 +7,9 @@ import {
   Check,
   Circle,
   Lock,
-  Mail,
   Menu,
-  Moon,
   RefreshCw,
   Search,
-  Sun,
   Users,
   X,
 } from 'lucide-react';
@@ -40,6 +37,8 @@ import { RemindersPanel } from './RemindersPanel';
 import { RulesDrawer } from './RulesDrawer';
 import { Sidebar } from './Sidebar';
 import { ThreadList } from './ThreadList';
+import { WorkspaceHeader } from './WorkspaceHeader';
+import { useWorkspaceTheme } from './WorkspaceTheme';
 
 const VIEW_TITLES: Record<MailboxView | 'reminders' | 'applications', string> = {
   priority: 'Important',
@@ -54,6 +53,7 @@ const VIEW_TITLES: Record<MailboxView | 'reminders' | 'applications', string> = 
 };
 
 export function CommandCenter() {
+  const { toggle: toggleTheme } = useWorkspaceTheme();
   const [mode, setMode] = useState<'setup' | 'live'>('setup');
   const [setupStatus, setSetupStatus] = useState<SetupStatus>({
     supabaseConfigured: false,
@@ -81,7 +81,6 @@ export function CommandCenter() {
   const [loadingBody, setLoadingBody] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [darkMode, setDarkMode] = useState(false);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -95,10 +94,6 @@ export function CommandCenter() {
     setToast(msg);
     window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2800);
   }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
-  }, [darkMode]);
 
   const loadLiveData = useCallback(async () => {
     const read = async (path: string) => {
@@ -544,7 +539,9 @@ export function CommandCenter() {
 
   if (locked) {
     return (
-      <div className="flex h-screen items-center justify-center bg-canvas p-4">
+      <div className="flex h-dvh flex-col bg-canvas">
+        <WorkspaceHeader />
+        <div className="flex flex-1 items-center justify-center p-4">
         <form
           onSubmit={handleUnlock}
           className="w-full max-w-sm rounded-xl border border-line bg-panel p-6 shadow-sm space-y-4"
@@ -571,6 +568,7 @@ export function CommandCenter() {
           </button>
           <Link href="/demo" className="block text-center text-xs underline underline-offset-4">Try the sample inbox</Link>
         </form>
+        </div>
       </div>
     );
   }
@@ -578,74 +576,45 @@ export function CommandCenter() {
   const showSetupScreen = loaded && (mode !== 'live' || accounts.length === 0) && activeView !== 'reminders' && activeView !== 'applications';
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
-      {/* Simple neutral top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-panel px-4 sm:px-5">
-        <button
+    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+      <WorkspaceHeader
+        leading={<button
+          type="button"
+          aria-label="Toggle navigation"
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen((v) => !v)}
-          className="rounded-lg p-2 text-muted hover:bg-elevated md:hidden"
+          className="icon-button md:hidden"
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
-
-        <div className="flex items-center gap-2.5">
-          <Mail className="h-5 w-5 text-ink" />
-          <span className="text-base font-semibold tracking-tight">MailPulse</span>
-        </div>
-
-        <div className="mx-auto flex w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
-          <Search className="h-4 w-4 text-muted" />
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search mail across all accounts…"
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
-          />
-          <button
-            onClick={() => setPaletteOpen(true)}
-            className="hidden items-center gap-0.5 sm:flex"
-            title="Quick search"
-          >
-            <span className="kbd">Ctrl</span>
-            <span className="kbd">K</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
+        </button>}
+        actions={<>
           <button
             onClick={() => void handleSync()}
             disabled={syncing}
-            title="Refresh"
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink disabled:opacity-40"
+            title="Refresh" aria-label="Refresh"
+            className="icon-button disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
           </button>
           <button
             onClick={() => setActiveView('reminders')}
-            title="Reminders"
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
+            title="Reminders" aria-label="Reminders"
+            className="icon-button hidden sm:inline-flex"
           >
             <Bell className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={() => setAccountsOpen(true)}
-            title="Accounts"
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
+            title="Accounts" aria-label="Accounts"
+            className="icon-button hidden sm:inline-flex"
           >
             <Users className="h-[18px] w-[18px]" />
-          </button>
-          <button
-            onClick={() => setDarkMode((v) => !v)}
-            title={darkMode ? 'Light mode' : 'Dark mode'}
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-          >
-            {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
           {accessRequired && (
             <button
               type="button"
-              title="Lock MailPulse"
-              className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
+              title="Lock MailPulse" aria-label="Lock MailPulse"
+              className="icon-button"
               onClick={async () => {
                 try {
                   const res = await fetch('/api/auth/unlock', { method: 'DELETE' });
@@ -659,8 +628,28 @@ export function CommandCenter() {
               <Lock className="h-[18px] w-[18px]" />
             </button>
           )}
+        </>}
+      >
+        <div className="mx-auto flex min-w-0 w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
+          <Search className="h-4 w-4 text-muted" />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search mail…"
+            aria-label="Search mail across all accounts"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+          />
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="hidden items-center gap-0.5 sm:flex"
+            title="Quick search"
+          >
+            <span className="kbd">Ctrl</span>
+            <span className="kbd">K</span>
+          </button>
         </div>
-      </header>
+
+      </WorkspaceHeader>
 
       {/* Main layout */}
       <div className="relative flex flex-1 overflow-hidden">
@@ -909,7 +898,7 @@ export function CommandCenter() {
           } else if (action === 'rules') setRulesOpen(true);
           else if (action === 'accounts') setAccountsOpen(true);
           else if (action === 'sync') void handleSync();
-          else if (action === 'theme') setDarkMode((v) => !v);
+          else if (action === 'theme') toggleTheme();
         }}
       />
 

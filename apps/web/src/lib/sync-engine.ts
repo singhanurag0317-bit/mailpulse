@@ -7,11 +7,14 @@ import {
 import { decryptSecret } from './crypto';
 import {
   gmailGetThread,
+  gmailGetHistoryDelta,
+  gmailGetHistoryId,
   gmailListThreadIds,
   gmailStartWatch,
   parseGmailMessage,
   refreshAccessToken,
 } from './gmail';
+import { boundedRefreshIds, eligibleForPush, GmailReadError, shouldCacheThread } from './gmail-sync';
 import { sendPriorityPushNotification } from './push';
 import { getSupabaseAdmin } from './supabase';
 
@@ -47,41 +50,105 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
     let synced = 0;
     let notified = 0;
     let failedThreads = 0;
+    let leaseVersion: string | undefined;
+    let checkpoint: string | undefined;
+    let morePending = false;
     try {
-      const { error: statusError } = await supabase
+      // Compare-and-swap on the existing version column; stale leases are
+      // recoverable after 15 minutes. No database migration is required.
+      if (account.sync_status === 'syncing' && Date.now() - Date.parse(account.updated_at) < 15 * 60_000) {
+        results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: 'Account sync already in progress.' });
+        continue;
+      }
+      const { data: lease, error: statusError } = await supabase
         .from('email_accounts')
         .update({ sync_status: 'syncing', sync_error: null })
-        .eq('id', account.id);
+        .eq('id', account.id)
+        .eq('updated_at', account.updated_at)
+        .select('updated_at').maybeSingle();
       if (statusError) throw new Error('Could not mark account as syncing');
+      if (!lease) {
+        results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: 'Account changed; refresh to retry.' });
+        continue;
+      }
+      leaseVersion = lease.updated_at;
 
       const refreshToken = decryptSecret(account.encrypted_refresh_token);
       const accessToken = await refreshAccessToken(refreshToken);
+      // Old schema still works in bounded refresh mode. Incremental mode is
+      // activated only when the independent checkpoint column is present.
+      const supportsHistory = Object.prototype.hasOwnProperty.call(account, 'sync_history_id');
+      let threadIds: string[] | undefined;
+      if (supportsHistory && account.sync_history_id) {
+        try {
+          const delta = await gmailGetHistoryDelta(accessToken, account.sync_history_id);
+          threadIds = delta.threadIds;
+          checkpoint = delta.checkpoint;
+          morePending = delta.morePending;
+        } catch (err) {
+          // History expiration is the only error that triggers bootstrap. Other
+          // failures retain the last good cursor and are retried on next sync.
+          if (!(err instanceof GmailReadError) || err.status !== 404) throw err;
+        }
+      }
+      const bootstrap = threadIds === undefined;
+      if (bootstrap) {
+        // Capture before listing so concurrent mailbox changes are replayed
+        // on the next history sync, not lost during bootstrap.
+        if (supportsHistory) checkpoint = await gmailGetHistoryId(accessToken);
+        threadIds = await gmailListThreadIds(accessToken, 100, 'in:inbox');
+      }
 
-      const threadIds = await gmailListThreadIds(accessToken, 100, 'in:inbox');
+      // Independently reconcile stale cached rows to catch archived/deleted
+      // mail and eventually refresh scores when custom rules have changed.
+      // Absence from a bounded inbox list is NEVER proof of archive/deletion.
+      let cachedQuery = supabase.from('email_threads').select('gmail_thread_id')
+        .eq('account_id', account.id).eq('is_trashed', false)
+        .order('updated_at', { ascending: true }).order('id', { ascending: true });
+      if (!bootstrap) cachedQuery = cachedQuery.lt('updated_at', new Date(Date.now() - 24 * 3600_000).toISOString());
+      const { data: cached, error: cachedError } = await cachedQuery.limit(bootstrap ? 140 : 20);
+      if (cachedError) throw new Error('Could not read cached threads');
+      const ids = boundedRefreshIds(threadIds || [], (cached || []).map(row => row.gmail_thread_id), bootstrap ? 40 : 20);
 
-      // Look up cached IDs to prioritize newly seen threads; this is still a bounded full refresh.
-      const { data: existingRows, error: existingError } = threadIds.length ? await supabase
-        .from('email_threads')
-        .select('id, gmail_thread_id, notified_at')
-        .eq('account_id', account.id)
-        .in('gmail_thread_id', threadIds) : { data: [], error: null };
-      if (existingError) throw new Error('Could not read cached threads');
-
-      const existingMap = new Map(
-        (existingRows || []).map((row) => [row.gmail_thread_id, row])
-      );
+      const existingMap = new Map<string, { id: string; gmail_thread_id: string; notified_at: string | null; snoozed_until: string | null }>();
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data: existingRows, error: existingError } = await supabase.from('email_threads')
+          .select('id, gmail_thread_id, notified_at, snoozed_until')
+          .eq('account_id', account.id).in('gmail_thread_id', ids.slice(i, i + 100));
+        if (existingError) throw new Error('Could not read cached threads');
+        for (const row of existingRows || []) existingMap.set(row.gmail_thread_id, row);
+      }
 
       // Sync new threads first, then refresh existing ones in small parallel batches
       const orderedIds = [
-        ...threadIds.filter((id) => !existingMap.has(id)),
-        ...threadIds.filter((id) => existingMap.has(id)),
+        ...ids.filter((id) => !existingMap.has(id)),
+        ...ids.filter((id) => existingMap.has(id)),
       ];
 
       const BATCH_SIZE = 8;
       for (let i = 0; i < orderedIds.length; i += BATCH_SIZE) {
+        const { data: currentLease, error: leaseError } = await supabase.from('email_accounts')
+          .select('id').eq('id', account.id).eq('updated_at', leaseVersion).maybeSingle();
+        if (leaseError || !currentLease) throw new Error('Account changed during sync');
         const batch = orderedIds.slice(i, i + BATCH_SIZE);
         failedThreads += await settleSyncBatch(batch, async (gmailThreadId) => {
-          const rawThread = await gmailGetThread(accessToken, gmailThreadId, 'full');
+          const existing = existingMap.get(gmailThreadId);
+          let rawThread;
+          try {
+            rawThread = await gmailGetThread(accessToken, gmailThreadId, 'full');
+          } catch (err) {
+            if (!(err instanceof GmailReadError) || err.status !== 404) throw err;
+            // Provider confirmed absence: hide cached metadata but preserve its
+            // ID and application references. Never delete actual Gmail data.
+            if (existing) {
+              const { error } = await supabase.from('email_threads')
+                .update({ is_trashed: true, is_archived: true, is_unread: false, is_starred: false })
+                .eq('id', existing.id).eq('account_id', account.id);
+              if (error) throw new Error('Could not reconcile missing thread');
+              synced += 1;
+            }
+            return;
+          }
           const messages = rawThread.messages || [];
           if (!messages.length) throw new Error('Gmail returned an empty thread');
 
@@ -94,6 +161,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
           });
 
           const labels = Array.from(labelSet);
+          if (!shouldCacheThread(labels, !!existing)) return;
           const isUnread = labelSet.has('UNREAD');
           const isStarred = labelSet.has('STARRED');
           const isGmailImportant = labelSet.has('IMPORTANT');
@@ -124,8 +192,6 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
             text: latestMsg.bodyText.slice(0, 3000),
             referenceDateIso: latestMsg.date,
           });
-
-          const existing = existingMap.get(gmailThreadId);
 
           const { data: upserted, error: upsertError } = await supabase
             .from('email_threads')
@@ -163,8 +229,7 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
           synced += 1;
 
           if (
-            isUnread &&
-            !existing?.notified_at &&
+            eligibleForPush(labels, existing?.notified_at, existing?.snoozed_until) &&
             (scored.tier === 'P1' || scored.tier === 'P2') &&
             upserted?.id
           ) {
@@ -187,42 +252,41 @@ export async function syncAllGmailAccounts(): Promise<SyncAccountResult[]> {
 
       if (failedThreads > 0) throw new Error('One or more threads could not be saved');
 
-      // Renew Gmail Pub/Sub watch if topic is configured & expiring within 2 days
+      // Persist the watch and independent sync cursor in one guarded update.
+      // A failed batch leaves the cursor unchanged so changes are replayed.
+      const watchUpdate: Record<string, string> = {};
       if (process.env.GMAIL_PUBSUB_TOPIC) {
         const expMs = account.watch_expiration ? new Date(account.watch_expiration).getTime() : 0;
         if (!expMs || expMs - Date.now() < 48 * 3600_000) {
           const watch = await gmailStartWatch(accessToken, process.env.GMAIL_PUBSUB_TOPIC);
-          const { error: watchError } = await supabase
-            .from('email_accounts')
-            .update({
-              history_id: watch.historyId,
-              watch_expiration: new Date(Number(watch.expiration)).toISOString(),
-            })
-            .eq('id', account.id);
-          if (watchError) throw new Error('Could not save Gmail watch status');
+          watchUpdate.history_id = watch.historyId;
+          watchUpdate.watch_expiration = new Date(Number(watch.expiration)).toISOString();
         }
       }
 
-      const { error: finishError } = await supabase
+      const pendingMessage = 'More mailbox changes are pending. Refresh to continue.';
+      const { data: finished, error: finishError } = await supabase
         .from('email_accounts')
         .update({
-          sync_status: 'ok',
-          sync_error: null,
-          last_synced_at: new Date().toISOString(),
+          ...watchUpdate,
+          ...(checkpoint ? { sync_history_id: checkpoint } : {}),
+          sync_status: morePending ? 'error' : 'ok',
+          sync_error: morePending ? pendingMessage : null,
+          ...(!morePending ? { last_synced_at: new Date().toISOString() } : {}),
         })
-        .eq('id', account.id);
+        .eq('id', account.id).eq('updated_at', leaseVersion).select('id').maybeSingle();
 
-      if (finishError) throw new Error('Could not record completed sync');
-      results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads });
+      if (finishError || !finished) throw new Error('Could not record completed sync');
+      results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) });
     } catch {
       // Provider errors can include private email or credential data; expose only a bounded generic message.
       const msg = failedThreads > 0
         ? `${failedThreads} thread(s) failed to sync. Refresh to retry.`
         : 'Account sync failed. Check connection and retry.';
-      await supabase
+      if (leaseVersion) await supabase
         .from('email_accounts')
         .update({ sync_status: 'error', sync_error: msg })
-        .eq('id', account.id);
+        .eq('id', account.id).eq('updated_at', leaseVersion);
       results.push({ accountId: account.id, email: account.email, synced, notified, failedThreads, error: msg });
     }
   }

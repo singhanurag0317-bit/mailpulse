@@ -114,11 +114,8 @@ export function Sidebar({
               <button
                 key={item.id}
                 onClick={() => onSelectView(item.id)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                  active
-                    ? 'bg-elevated font-semibold text-ink'
-                    : 'text-muted hover:bg-elevated/60 hover:text-ink'
-                }`}
+                aria-current={active ? 'page' : undefined}
+                className="nav-item w-full"
               >
                 {item.icon}
                 <span className="truncate">{item.label}</span>
