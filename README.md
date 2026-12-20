@@ -1,6 +1,6 @@
 # MailPulse — Free Unified Gmail Command Center
 
-A **\$0/month** multi-account Gmail & Google Workspace portal for **laptop (web)** and **Android phone (native APK)** featuring a deterministic, zero-AI rule-based priority engine tuned for **Jobs, Interviews & Applications** and **Work / Clients / Manager**.
+MailPulse is a single-owner, multi-account Gmail command center designed for students and professionals. It combines an explainable rule-based priority engine, hiring-email signals, an application review dashboard and calendar/deadline suggestions in a Next.js web client. The repository also includes an Expo Android client (device integration is not yet verified). Designed to run on free-tier services, subject to provider limits.
 
 ## Monorepo Structure
 
@@ -23,7 +23,7 @@ npm run build:shared
 npm run dev
 ```
 
-Open [the sample inbox](http://localhost:3000/demo), or choose **Try the sample inbox** from the Gmail setup screen. Filter six fictional emails and see how the shared scoring engine ranks them for hiring, work, and general mail. The sample is read-only and does not use Gmail, OAuth, Supabase, or API keys.
+Open [the sample inbox](http://localhost:3000/demo), or choose **Try the sample inbox** from the Gmail setup screen. Filter six fictional emails and see how the shared scoring engine ranks them for hiring, work, and general mail. The fictional inbox is read-only and does not use Gmail, OAuth, Supabase, or API keys. Select **Try application tracker** to practice reviewing a source email, recording a status, changing the status, filtering records and exporting CSV. Practice records are temporary and reset when the page refreshes.
 
 To connect your own inbox, use the setup screen at [localhost:3000](http://localhost:3000) and follow the [deployment guide](./SETUP_FREE_CLOUD.md). The shortcuts below apply to the live inbox. Run `npm run test:shared` to check the scoring engine.
 
@@ -39,10 +39,10 @@ To connect your own inbox, use the setup screen at [localhost:3000](http://local
 | `S` | Star / Unstar thread |
 | `Esc` | Close modal / palette |
 
-## Go Live for \$0/month
+## Deployment on free-tier services
 
 Follow [SETUP_FREE_CLOUD.md](./SETUP_FREE_CLOUD.md) to wire up:
-1. Supabase Free Postgres database (`supabase/schema.sql`)
+1. Supabase Postgres database (`supabase/schema.sql`), followed by the optional [tracker migration](supabase/migrations/20261219_application_tracker.sql)
 2. Google Cloud OAuth 2.0 (Gmail API enabled)
 3. Vercel Hobby deployment
 4. Free 5-minute background sync (`cron-job.org`)
@@ -54,6 +54,28 @@ Open `/demo` → **Next steps** to compare an application receipt, assessment, i
 
 ![Next steps for sample hiring emails](docs/next-steps.webp)
 
+## Application tracker and deadlines
+
+- A matched phrase is only a suggestion. Review the actual email, enter company and role, and explicitly confirm the status. Edit the record when its outcome changes; the database records status history atomically. Duplicate source threads are rejected and matching company/role pairs prompt for confirmation.
+- Filter and search confirmed records and export the visible rows as CSV. Spreadsheet formula prefixes are neutralized. The tracker uses cached email metadata, not automatic submissions or automatic status changes.
+- Explicit numeric timezone offsets and UTC/GMT are converted to UTC. Dates or times without a timezone are flagged for manual confirmation. Calendar links create drafts, not automatic calendar events.
+- New snoozes are local to MailPulse. They expire from the inbox filters without manipulating Gmail labels; older archived snoozes can still be restored manually.
+- Failed web send requests retain the draft; for ambiguous send failures, verify Sent mail before retrying.
+
+The live tracker needs the additive SQL migration and a configured owner-gated installation. Until then, only the fictional demo is available. Do not treat a browser fixture or passing unit test as evidence of a live Gmail/Android integration.
+
+## Verify locally
+
+```sh
+npm ci
+npm run test:shared
+npm run test:access
+npm run build
+npm run test:smoke
+```
+
 ## Engineering status
 
 See [the engineering journal and development checklist](docs/DEVELOPMENT.md) for the verified baseline, architecture, known limitations, and upcoming work. The live installation currently supports one owner with multiple linked accounts, not multi-tenant SaaS.
+
+For release verification, API/schema details, and a recruiter demo walkthrough, see [the release handoff](docs/RELEASE_HANDOFF.md).

@@ -4,13 +4,20 @@ import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
 import { isLiveMode } from '@/lib/env';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
+function safeLink(value: string, origin?: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (!origin || url.origin === origin);
+  } catch { return false; }
+}
+
 const CreateReminderSchema = z.object({
-  threadId: z.string().nullable().optional(),
+  threadId: z.string().uuid().nullable().optional(),
   accountEmail: z.string().optional(),
-  title: z.string().min(1),
-  dueAt: z.string().min(4),
-  meetingUrl: z.string().optional(),
-  calendarUrl: z.string().optional(),
+  title: z.string().trim().min(1).max(160),
+  dueAt: z.string().datetime({ offset: true }),
+  meetingUrl: z.string().url().refine(v => safeLink(v)).optional(),
+  calendarUrl: z.string().url().refine(v => safeLink(v, 'https://calendar.google.com')).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -26,7 +33,7 @@ export async function GET(req: NextRequest) {
     .select('*')
     .order('due_at', { ascending: true });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Reminder request could not be completed.' }, { status: 500 });
 
   return NextResponse.json({
     mode: 'live',
@@ -72,7 +79,7 @@ export async function POST(req: NextRequest) {
     .select('*')
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Reminder request could not be completed.' }, { status: 500 });
   return NextResponse.json({
     mode: 'live',
     reminder: {
@@ -102,7 +109,7 @@ export async function PATCH(req: NextRequest) {
     .update({ completed: Boolean(body.completed) })
     .eq('id', body.id);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Reminder request could not be completed.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
 
@@ -115,6 +122,6 @@ export async function DELETE(req: NextRequest) {
 
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('reminders').delete().eq('id', id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Reminder request could not be completed.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

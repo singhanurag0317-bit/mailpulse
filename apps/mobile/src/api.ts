@@ -50,6 +50,7 @@ export interface MobileAttachment {
 export interface MobileEvent {
   title: string;
   dateIso: string;
+  needsTimezoneReview?: boolean;
   displayLabel: string;
   meetingUrl?: string;
   calendarUrl: string;

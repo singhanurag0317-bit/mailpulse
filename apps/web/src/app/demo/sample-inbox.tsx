@@ -1,7 +1,8 @@
 'use client';
 
+import { ApplicationTracker } from '../../components/ApplicationTracker';
 import { HiringHint } from '../../components/HiringHint';
-import { hiringHint } from '@mailpulse/shared';
+import { applicationCandidate, hiringHint } from '@mailpulse/shared';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { PriorityBreakdown } from '@mailpulse/shared';
@@ -25,6 +26,7 @@ const group = {
 const tier = { P1: 'High', P2: 'Medium', NORMAL: 'Normal' } as const;
 
 export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
+  const [tracker, setTracker] = useState(false);
   const [filter, setFilter] = useState<Tab>('All');
   const shown = messages.filter((message) => filter === 'Next steps' ? !!hiringHint(message.subject, message.snippet) : filter === 'All' || group[message.priority.category] === filter);
 
@@ -38,6 +40,12 @@ export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
           Six fictional emails, ranked with the same rules as the live inbox.
           Choose Next steps to see hiring signals and delivery failures. No account required.
         </p>
+        <button className="mt-5 rounded-lg border border-sky-300 px-4 py-2 text-sm font-medium text-sky-300 hover:bg-slate-800" onClick={() => setTracker(v => !v)} aria-expanded={tracker}>
+          {tracker ? 'Hide practice tracker' : 'Try application tracker'}
+        </button>
+        {tracker && <div className="mt-5 overflow-hidden rounded-xl border border-slate-700"><ApplicationTracker demo candidates={messages.flatMap(m => {
+          const c = applicationCandidate(m.fromEmail, m.subject, m.snippet); return c ? [c] : [];
+        })} /></div>}
         <div className="mt-7 flex flex-wrap gap-2" role="group" aria-label="Filter sample messages">
           {tabs.map((tab) => (
             <button

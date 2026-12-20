@@ -427,6 +427,9 @@ export default function App() {
   };
 
   const handleSaveEventReminder = async (thread: MobileThread, ev: MobileEvent) => {
+    if (ev.needsTimezoneReview !== false || !/(?:Z|[+-]\d{2}:\d{2})$/.test(ev.dateIso)) {
+      showToast('Confirm date and timezone, then add a manual reminder.'); return;
+    }
     const created = await createReminder({
       threadId: thread.id,
       accountEmail: thread.accountEmail,

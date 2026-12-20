@@ -114,3 +114,11 @@ Next: verify staging with an explicitly authorized synthetic account; fix mislea
 ### Sync mentoring exercise
 
 Write a JavaScript function that fetches eight synthetic records concurrently. Make one reject, and another finish later. Compare Promise.all with Promise.allSettled, then explain why a database upsert confirmation—not initiating a request—is the right place to increment a success counter.
+
+## Phase 1 / 3 / 4 / 11 — application review and recruiter-readiness increment (20 December 2026)
+
+- Added application review UI, temporary fictional tracker, manual confirmation, company/role duplicate warning, source-linked evidence, filters, status history, and formula-safe CSV. The protected API rederives the evidence and uses an additive migration with RLS, unique source thread, a history trigger, and version checks. It does not submit applications or automatically change status.
+- New snoozes are MailPulse-local, with expiration in inbox filters; previously archived snoozes can be explicitly restored. Provider actions now require confirmed metadata writes before UI success; invalid actions are rejected. Web reply defaults prefer the last inbound sender and request threading headers from the chosen account's Gmail thread; failed send drafts remain intact. The R shortcut opens the full reply editor.
+- Enforced recipient and reminder input validation and redacted provider/DB errors in the changed routes. Date extraction rejects impossible dates, distinguishes minute-level deadlines, converts explicit UTC/numeric offsets, and flags missing zones. Previously cached ambiguous extracts must be resynced before direct reminder creation; they can be confirmed manually.
+- Added [release handoff](RELEASE_HANDOFF.md), tracker schema/API guidance, truthful résumé bullets, recruiter walkthrough, and deployment/staging checklist. See the README for the public fictional demo.
+- The source supports one owner, not an isolated multi-tenant SaaS. The tracker migration is not automatically applied; applying to staging then production is a separate owner-controlled step. Multi-email linking to a single application, durable incremental sync, notification delivery/digests, OAuth/real Gmail integration, Android device testing, access/retention review, and remaining phases are still open.

@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applicationCandidate,
+  replyRecipient,
   ComposePayload,
   DashboardStats,
   DEFAULT_PRIORITY_RULES,
@@ -29,6 +31,7 @@ import {
   scoreEmail,
   ThreadActionPayload,
 } from '@mailpulse/shared';
+import { ApplicationTracker } from './ApplicationTracker';
 import { AccountsModal, SetupStatus } from './AccountsModal';
 import { CommandPalette } from './CommandPalette';
 import { ComposeModal } from './ComposeModal';
@@ -38,7 +41,7 @@ import { RulesDrawer } from './RulesDrawer';
 import { Sidebar } from './Sidebar';
 import { ThreadList } from './ThreadList';
 
-const VIEW_TITLES: Record<MailboxView | 'reminders', string> = {
+const VIEW_TITLES: Record<MailboxView | 'reminders' | 'applications', string> = {
   priority: 'Important',
   unified: 'Inbox',
   jobs: 'Jobs & Interviews',
@@ -47,6 +50,7 @@ const VIEW_TITLES: Record<MailboxView | 'reminders', string> = {
   snoozed: 'Snoozed',
   archived: 'Archived',
   reminders: 'Reminders',
+  applications: 'Applications',
 };
 
 export function CommandCenter() {
@@ -67,9 +71,11 @@ export function CommandCenter() {
   const [accounts, setAccounts] = useState<EmailAccount[]>([]);
   const [rules, setRules] = useState<PriorityRule[]>(DEFAULT_PRIORITY_RULES);
   const [allThreads, setAllThreads] = useState<EmailThread[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
 
-  const [activeView, setActiveView] = useState<MailboxView | 'reminders'>('unified');
+  const [activeView, setActiveView] = useState<MailboxView | 'reminders' | 'applications'>('unified');
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
@@ -95,8 +101,14 @@ export function CommandCenter() {
   }, [darkMode]);
 
   const loadLiveData = useCallback(async () => {
+    const read = async (path: string) => {
+      const res = await fetch(path, { cache: 'no-store' });
+      if (res.status === 401) { setLocked(true); throw new Error('Session expired'); }
+      if (!res.ok) throw new Error('Request failed');
+      return res.json();
+    };
     try {
-      const health = await fetch('/api/health').then((r) => r.json());
+      const health = await read('/api/health');
       const nextMode = health.mode === 'live' ? 'live' : 'setup';
       setMode(nextMode);
       setSetupStatus({
@@ -125,20 +137,22 @@ export function CommandCenter() {
       }
 
       const [accRes, thrRes, ruleRes, remRes] = await Promise.all([
-        fetch('/api/accounts').then((r) => r.json()),
-        fetch('/api/threads?view=all&limit=500').then((r) => r.json()),
-        fetch('/api/rules').then((r) => r.json()),
-        fetch('/api/reminders').then((r) => r.json()),
+        read('/api/accounts'),
+        read('/api/threads?view=all&limit=500'),
+        read('/api/rules'),
+        read('/api/reminders'),
       ]);
 
       setAccounts(accRes.accounts || []);
       setAllThreads(thrRes.threads || []);
       if (ruleRes.rules) setRules(ruleRes.rules);
       setReminders(remRes.reminders || []);
+    } catch {
+      showToast('Could not load inbox data. Retry when connected.');
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void loadLiveData();
@@ -157,7 +171,7 @@ export function CommandCenter() {
   }, [showToast]);
 
   const stats = useMemo<DashboardStats>(() => {
-    const active = allThreads.filter((t) => !t.isArchived && !t.isTrashed);
+    const active = allThreads.filter((t) => !t.isArchived && !t.isTrashed && (!t.snoozedUntil || Date.parse(t.snoozedUntil) <= now));
     return {
       totalUnread: active.filter((t) => t.isUnread).length,
       p1Count: active.filter((t) => t.priorityTier === 'P1').length,
@@ -166,14 +180,17 @@ export function CommandCenter() {
         .length,
       workCount: active.filter((t) => t.category === 'WORK' || t.category === 'CLIENT')
         .length,
-      snoozedCount: allThreads.filter((t) => Boolean(t.snoozedUntil)).length,
+      snoozedCount: allThreads.filter(t => !t.isTrashed && t.snoozedUntil && (t.isArchived || Date.parse(t.snoozedUntil) > now)).length,
       pendingReminders: reminders.filter((r) => !r.completed).length,
     };
-  }, [allThreads, reminders]);
+  }, [allThreads, reminders, now]);
 
   const visibleThreads = useMemo(() => {
-    if (activeView === 'reminders') return [];
+    if (activeView === 'reminders' || activeView === 'applications') return [];
     let list = allThreads.filter((t) => !t.isTrashed);
+    if (['unified', 'priority', 'jobs', 'work'].includes(activeView)) {
+      list = list.filter(t => !t.snoozedUntil || Date.parse(t.snoozedUntil) <= now);
+    }
     if (selectedAccountId) list = list.filter((t) => t.accountId === selectedAccountId);
 
     switch (activeView) {
@@ -194,7 +211,7 @@ export function CommandCenter() {
         list = list.filter((t) => t.isStarred);
         break;
       case 'snoozed':
-        list = list.filter((t) => Boolean(t.snoozedUntil));
+        list = list.filter(t => t.snoozedUntil && (t.isArchived || Date.parse(t.snoozedUntil) > now));
         break;
       case 'archived':
         list = list.filter((t) => t.isArchived);
@@ -212,95 +229,70 @@ export function CommandCenter() {
       );
     }
 
-    return [...list].sort((a, b) =>
+    return list.map(t => t.snoozedUntil && !t.isArchived && Date.parse(t.snoozedUntil) <= now ? {...t,snoozedUntil:null} : t).sort((a, b) =>
       activeView === 'priority'
         ? b.priorityScore - a.priorityScore ||
           new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
         : new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
     );
-  }, [allThreads, activeView, selectedAccountId, searchQuery]);
+  }, [allThreads, activeView, selectedAccountId, searchQuery, now]);
+
+  const applicationCandidates = useMemo(() => allThreads
+    .filter(t => !t.isTrashed)
+    .flatMap(t => {
+      const c = applicationCandidate(t.id, t.subject, t.snippet);
+      return c ? [c] : [];
+    }), [allThreads]);
 
   const selectedThread = useMemo(
-    () => allThreads.find((t) => t.id === selectedThreadId) || null,
-    [allThreads, selectedThreadId]
+    () => {
+      const t = allThreads.find((t) => t.id === selectedThreadId);
+      if (!t) return null;
+      return t.snoozedUntil && !t.isArchived && Date.parse(t.snoozedUntil) <= now ? {...t,snoozedUntil:null} : t;
+    },
+    [allThreads, selectedThreadId, now]
+  );
+
+  const handleThreadAction = useCallback(
+    async (threadId: string, payload: ThreadActionPayload) => {
+      // Reflect only a confirmed provider and metadata write, not an optimistic guess.
+      try {
+        const res = await fetch(`/api/threads/${threadId}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        if (res.status === 401) { setLocked(true); throw new Error('Session expired. Unlock again.'); }
+        if (!res.ok) { const error = await res.json().catch(() => ({})); throw new Error(error.error || 'Action failed.'); }
+        const { updates } = await res.json();
+        setAllThreads(prev => prev.map(t => t.id === threadId ? {
+          ...t,
+          ...(typeof updates.is_archived === 'boolean' ? { isArchived: updates.is_archived } : {}),
+          ...(typeof updates.is_trashed === 'boolean' ? { isTrashed: updates.is_trashed } : {}),
+          ...(typeof updates.is_starred === 'boolean' ? { isStarred: updates.is_starred } : {}),
+          ...(typeof updates.is_unread === 'boolean' ? { isUnread: updates.is_unread } : {}),
+          ...(Object.hasOwn(updates, 'snoozed_until') ? { snoozedUntil: updates.snoozed_until } : {}),
+        } : t));
+        if (['archive','trash','snooze'].includes(payload.action)) {
+          setSelectedThreadId(prev => prev === threadId ? null : prev);
+        }
+      } catch (err) { showToast(err instanceof Error ? err.message : 'Action failed. Refresh and retry.'); }
+    }, [showToast]
   );
 
   const handleSelectThread = useCallback(async (thread: EmailThread) => {
     setSelectedThreadId(thread.id);
-    if (thread.isUnread) {
-      setAllThreads((prev) =>
-        prev.map((t) => (t.id === thread.id ? { ...t, isUnread: false } : t))
-      );
-      void fetch(`/api/threads/${thread.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'read' }),
-      });
-    }
-
+    if (thread.isUnread) await handleThreadAction(thread.id, { action: 'read' });
     if (!thread.messages?.length) {
       setLoadingBody(true);
       try {
         const res = await fetch(`/api/threads/${thread.id}`);
-        if (res.ok) {
-          const data = (await res.json()) as { thread: EmailThread };
-          setAllThreads((prev) =>
-            prev.map((t) => (t.id === thread.id ? { ...t, ...data.thread } : t))
-          );
-        }
-      } finally {
-        setLoadingBody(false);
-      }
+        if (!res.ok) throw new Error('Could not load full email; showing cached preview.');
+        const data = (await res.json()) as { thread: EmailThread };
+        setAllThreads(prev => prev.map(t => t.id === thread.id ? { ...t, ...data.thread } : t));
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not load full email.');
+      } finally { setLoadingBody(false); }
     }
-  }, []);
-
-  const handleThreadAction = useCallback(
-    async (threadId: string, payload: ThreadActionPayload) => {
-      setAllThreads((prev) =>
-        prev.map((t) => {
-          if (t.id !== threadId) return t;
-          switch (payload.action) {
-            case 'archive':
-              return { ...t, isArchived: true };
-            case 'unarchive':
-              return { ...t, isArchived: false };
-            case 'trash':
-              return { ...t, isTrashed: true };
-            case 'star':
-              return { ...t, isStarred: true };
-            case 'unstar':
-              return { ...t, isStarred: false };
-            case 'read':
-              return { ...t, isUnread: false };
-            case 'unread':
-              return { ...t, isUnread: true };
-            case 'snooze':
-              return {
-                ...t,
-                isArchived: true,
-                snoozedUntil:
-                  payload.snoozedUntil || new Date(Date.now() + 24 * 3600_000).toISOString(),
-              };
-            case 'unsnooze':
-              return { ...t, isArchived: false, snoozedUntil: null };
-            default:
-              return t;
-          }
-        })
-      );
-
-      if (payload.action === 'archive' || payload.action === 'trash' || payload.action === 'snooze') {
-        if (selectedThreadId === threadId) setSelectedThreadId(null);
-      }
-
-      await fetch(`/api/threads/${threadId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    },
-    [selectedThreadId]
-  );
+  }, [showToast, handleThreadAction]);
 
   const handleSync = useCallback(async () => {
     if (mode !== 'live') {
@@ -329,22 +321,23 @@ export function CommandCenter() {
     }
   }, [mode, loadLiveData, showToast]);
 
-  const handleSend = useCallback(
-    async (payload: ComposePayload) => {
+  const handleSend = useCallback(async (payload: ComposePayload): Promise<boolean> => {
+    try {
       const res = await fetch('/api/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        showToast(err.error || 'Failed to send email');
-        return;
+        showToast(err.error || 'Failed to send email. Draft retained.');
+        return false;
       }
       showToast('Email sent');
-    },
-    [showToast]
-  );
+      return true;
+    } catch {
+      showToast('Send outcome unknown. Check Sent mail before retrying; draft retained.');
+      return false;
+    }
+  }, [showToast]);
 
   const handleAddRule = useCallback(
     async (rule: Omit<PriorityRule, 'id' | 'createdAt'>) => {
@@ -518,6 +511,15 @@ export function CommandCenter() {
         const idx = visibleThreads.findIndex((t) => t.id === selectedThreadId);
         const prev = visibleThreads[Math.max(0, idx <= 0 ? 0 : idx - 1)];
         if (prev) void handleSelectThread(prev);
+      } else if (key === 'r' && selectedThread?.messages?.length) {
+        const to = replyRecipient(selectedThread);
+        if (to) {
+          e.preventDefault();
+          setComposeInitial({ accountId: selectedThread.accountId, to,
+            subject: /^re:/i.test(selectedThread.subject) ? selectedThread.subject : `Re: ${selectedThread.subject}`,
+            threadId: selectedThread.gmailThreadId, body: '' });
+          setComposeOpen(true);
+        }
       } else if (key === 'e' && selectedThread) {
         void handleThreadAction(selectedThread.id, { action: 'archive' });
       } else if (key === 's' && selectedThread) {
@@ -573,7 +575,7 @@ export function CommandCenter() {
     );
   }
 
-  const showSetupScreen = loaded && (mode !== 'live' || accounts.length === 0) && activeView !== 'reminders';
+  const showSetupScreen = loaded && (mode !== 'live' || accounts.length === 0) && activeView !== 'reminders' && activeView !== 'applications';
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-canvas text-ink">
@@ -720,7 +722,14 @@ export function CommandCenter() {
           </div>
         )}
 
-        {activeView === 'reminders' ? (
+        {activeView === 'applications' ? (
+          <ApplicationTracker candidates={applicationCandidates} onOpenThread={(id) => {
+            const source = allThreads.find(t => t.id === id);
+            if (!source) { showToast('Source is not in the loaded inbox.'); return; }
+            setSelectedAccountId(''); setSearchQuery('');
+            setActiveView(source.isArchived ? 'archived' : 'unified'); void handleSelectThread(source);
+          }} />
+        ) : activeView === 'reminders' ? (
           <RemindersPanel
             reminders={reminders}
             isConnected={mode === 'live'}
@@ -814,6 +823,7 @@ export function CommandCenter() {
 
             <div className={`${selectedThread ? 'flex' : 'hidden lg:flex'} h-full min-w-0 flex-1`}>
               <ReadingPane
+                key={selectedThread?.id || 'none'}
                 thread={selectedThread}
                 loadingBody={loadingBody}
                 onAction={(id, p) => void handleThreadAction(id, p)}
@@ -821,7 +831,7 @@ export function CommandCenter() {
                 onReply={(thread, replyMode) => {
                   setComposeInitial({
                     accountId: thread.accountId,
-                    to: replyMode === 'reply' ? thread.fromEmail : '',
+                    to: replyMode === 'reply' ? replyRecipient(thread) : '',
                     subject:
                       replyMode === 'reply'
                         ? thread.subject.startsWith('Re:')
@@ -837,9 +847,9 @@ export function CommandCenter() {
                   setComposeOpen(true);
                 }}
                 onQuickInlineSend={async (thread, text) => {
-                  await handleSend({
+                  return handleSend({
                     accountId: thread.accountId,
-                    to: thread.fromEmail,
+                    to: replyRecipient(thread),
                     subject: thread.subject.startsWith('Re:')
                       ? thread.subject
                       : `Re: ${thread.subject}`,
@@ -904,7 +914,7 @@ export function CommandCenter() {
       />
 
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 rounded-lg border border-line bg-panel px-3.5 py-2 text-xs text-ink shadow-md">
+        <div role="status" className="fixed bottom-4 right-4 z-50 rounded-lg border border-line bg-panel px-3.5 py-2 text-xs text-ink shadow-md">
           {toast}
         </div>
       )}

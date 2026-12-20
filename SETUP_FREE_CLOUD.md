@@ -1,6 +1,6 @@
 # MailPulse — 100% Free Cloud Setup Guide (\$0/month)
 
-Every service below runs inside its **permanent free tier** with no credit card required for core web + Gmail sync + Android APK.
+The core design targets free-tier services. Provider quotas, account eligibility, OAuth review rules and build availability can change. Verify your account limits before enabling any service or billing.
 
 ---
 
@@ -8,7 +8,8 @@ Every service below runs inside its **permanent free tier** with no credit card 
 
 1. Go to [supabase.com](https://supabase.com) and create a new free project.
 2. Open **SQL Editor** → paste the entire contents of `supabase/schema.sql` → click **Run**.
-3. Go to **Project Settings → API** and copy:
+3. For the application tracker, review and run [the additive migration](supabase/migrations/20261219_application_tracker.sql) after the base schema, initially in a separate staging database. It does not import or modify existing email records. Never rerun the full base schema to upgrade an existing database.
+4. Go to **Project Settings → API** and copy:
    - `Project URL` → `SUPABASE_URL`
    - `service_role` key (keep secret!) → `SUPABASE_SERVICE_ROLE_KEY`
 
@@ -23,7 +24,7 @@ Every service below runs inside its **permanent free tier** with no credit card 
    - Fill app name (`MailPulse`) and your email.
    - Add scopes: `openid`, `email`, `profile`, `.../auth/gmail.modify`, `.../auth/gmail.send`.
    - Add your 2–5 Gmail IDs under **Test users**.
-   - **IMPORTANT:** Click **Publish App** to move it from *Testing* to **Production** (you do **not** need Google verification for personal use with your own 2–5 accounts!). In *Testing* mode, Google forces refresh tokens to expire every **7 days**; in *Production* mode they stay valid long-term. When linking an account, click **Advanced → Go to MailPulse (unsafe)** once per account.
+   - Check the Google OAuth consent-screen status and requirements for the Gmail scopes. Start with an explicitly authorized test account; do not bypass unexpected authorization warnings. Before broader rollout, complete any applicable Google verification and consent requirements. Token expiry depends on the project configuration.
 4. Open **Credentials → Create Credentials → OAuth Client ID → Web application**:
    - Authorized redirect URIs:
      - `http://localhost:3000/api/auth/google/callback`
@@ -66,7 +67,7 @@ Vercel Hobby allows only 1 cron job/day, so use [cron-job.org](https://cron-job.
 - **Header:** `x-sync-secret: YOUR_SYNC_CRON_SECRET`
 - **Schedule:** Every 5 or 10 minutes
 
-This keeps your inbox fresh, triggers P1/P2 push alerts, and prevents Supabase's 7-day inactivity pause automatically!
+This schedules bounded sync attempts and may trigger P1/P2 push alerts when configured. Check the JSON result for partial sync failure (HTTP 207); an HTTP success alone does not confirm all accounts synchronized.
 
 ---
 
@@ -80,7 +81,7 @@ This keeps your inbox fresh, triggers P1/P2 push alerts, and prevents Supabase's
    Enter the access key in the app at runtime. Do not put it in an EXPO_PUBLIC variable.
 3. Build a **free installable APK** using Expo EAS Build:
    ```powershell
-   cd c:\Users\hp\OneDrive\Documents\mailpulse\apps\mobile
+   cd apps/mobile
    npm install
    npx eas-cli login
    npx eas-cli build -p android --profile preview
