@@ -1,3 +1,4 @@
+import { pushConfigured } from '@/lib/push';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
@@ -17,8 +18,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid device token payload' }, { status: 400 });
   }
 
-  if (!isLiveMode()) {
-    return NextResponse.json({ ok: true, mode: 'demo' });
+  if (!isLiveMode() || !pushConfigured()) {
+    return NextResponse.json({ ok: false, error: 'Server push setup is incomplete.' }, { status: 503 });
   }
 
   const supabase = getSupabaseAdmin();
@@ -32,6 +33,6 @@ export async function POST(req: NextRequest) {
     { onConflict: 'token' }
   );
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Unable to register this device.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

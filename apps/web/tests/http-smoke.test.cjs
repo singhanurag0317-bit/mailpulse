@@ -192,3 +192,11 @@ test('scheduled delivery is cron-only, disabled by default, and rejects invalid 
     assert.equal((await request('/api/jobs',{method:'POST',headers:{'x-sync-secret':secret}})).status,503);
   });
 });
+
+test('missing or invalid Firebase settings cannot report device registration success', async () => {
+  await withServer(31309, {MAILPULSE_ACCESS_KEY:key, FCM_PROJECT_ID:'fake', FCM_SERVICE_ACCOUNT_JSON:'{}'}, async request => {
+    const result=await request('/api/push/register',{method:'POST',headers:{'x-mailpulse-key':key,'Content-Type':'application/json'},body:JSON.stringify({token:'synthetic-device'})});
+    assert.equal(result.status,503);
+    assert.equal((await result.json()).ok,false);
+  });
+});

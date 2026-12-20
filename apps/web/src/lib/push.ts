@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from './supabase';
 interface ServiceAccount {
   client_email: string;
   private_key: string;
-  token_uri?: string;
+  project_id?: string;
 }
 
 function base64Url(input: string | Buffer): string {
@@ -22,7 +22,7 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
     JSON.stringify({
       iss: sa.client_email,
       scope: 'https://www.googleapis.com/auth/firebase.messaging',
-      aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+      aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
     })
@@ -33,7 +33,7 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
   const signature = base64Url(signer.sign(sa.private_key));
   const jwt = `${unsigned}.${signature}`;
 
-  const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     signal: AbortSignal.timeout(10000),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -43,7 +43,7 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
     }),
   });
   if (!res.ok) {
-    throw new Error(`FCM token exchange failed: ${await res.text()}`);
+    throw new Error('FCM token exchange failed');
   }
   const data = (await res.json()) as { access_token: string };
   return data.access_token;
@@ -74,12 +74,25 @@ export async function sendReminderPushNotification(): Promise<{ sent: number; sk
   });
 }
 
+function firebaseConfig() {
+  const projectId = process.env.FCM_PROJECT_ID?.trim();
+  if (!projectId || !process.env.FCM_SERVICE_ACCOUNT_JSON) return null;
+  try {
+    const sa: ServiceAccount = JSON.parse(process.env.FCM_SERVICE_ACCOUNT_JSON);
+    if (sa.project_id !== projectId || !sa.client_email || !sa.private_key) return null;
+    if (crypto.createPrivateKey(sa.private_key).asymmetricKeyType !== 'rsa') return null;
+    return {projectId, sa};
+  } catch { return null; }
+}
+
+export function pushConfigured() {
+  return Boolean(firebaseConfig());
+}
+
 async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean }): Promise<{ sent: number; skipped?: boolean }> {
-  const projectId = process.env.FCM_PROJECT_ID;
-  const rawSa = process.env.FCM_SERVICE_ACCOUNT_JSON;
-  if (!projectId || !rawSa) {
-    return { sent: 0, skipped: true };
-  }
+  const config = firebaseConfig();
+  if (!config) return { sent: 0, skipped: true };
+  const {projectId, sa} = config;
 
   const supabase = getSupabaseAdmin();
   const { data: devices, error } = await supabase.from('push_devices').select('token, platform').order('last_seen_at', { ascending: false }).limit(20);
@@ -88,7 +101,7 @@ async function sendDevicePush(opts: { title: string; body: string; data: Record<
     return { sent: 0, skipped: true };
   }
 
-  const sa = JSON.parse(rawSa) as ServiceAccount;
+
   const accessToken = await getFcmAccessToken(sa);
   let sent = 0;
 
@@ -114,6 +127,7 @@ async function sendDevicePush(opts: { title: string; body: string; data: Record<
               },
               data: opts.data,
               android: {
+                notification: { channel_id: 'priority' },
                 priority: opts.highPriority ? 'high' : 'normal',
               },
             },
