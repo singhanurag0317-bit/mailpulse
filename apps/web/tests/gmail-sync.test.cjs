@@ -92,3 +92,14 @@ test('only unsnoozed, unread live inbox mail may generate a new priority push', 
   assert.equal(eligibleForPush([...unread,'SPAM'],null,null,now),false);
   assert.equal(eligibleForPush(['INBOX'],null,null,now),false);
 });
+
+test('403 retries only rate limits and omits private provider messages', async () => {
+  for (const [reason, expected, attempts] of [['userRateLimitExceeded','rate limit',3],['insufficientPermissions','permissions',1],['domainPolicy','policy',1],['private content','',1]]) {
+    let n=0;
+    await assert.rejects(gmailRead('https://example.invalid','synthetic',async()=>{
+      n++;
+      return new Response(JSON.stringify({error:{errors:[{reason}],message:'private content'}}),{status:403});
+    },async()=>{}),e=>e.reason===expected && !e.message.includes('private content'));
+    assert.equal(n,attempts);
+  }
+});

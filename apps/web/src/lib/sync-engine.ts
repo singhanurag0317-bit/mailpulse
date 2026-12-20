@@ -36,7 +36,7 @@ function databaseFailure(code?: string): ThreadImportError {
 }
 function threadFailureReason(reason: unknown): string {
   if (reason instanceof ThreadImportError) return reason.reason;
-  if (reason instanceof GmailReadError) return `Gmail read (HTTP ${reason.status})`;
+  if (reason instanceof GmailReadError) return 'Gmail read (HTTP ' + reason.status + ')' + (reason.reason ? ' · ' + reason.reason : '');
   return 'thread parsing or processing';
 }
 function cleanMetadata<T>(input: T): T {
@@ -132,7 +132,8 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
       // Never replace/skip the history cursor when doing this targeted repair.
       const initialImport = bootstrap && (supportsHistory || !account.last_synced_at);
       const recentInbox = await gmailListThreadIds(accessToken, initialImport || fullRefresh ? 100 : 30, 'in:inbox');
-      threadIds = [...new Set([...recentInbox, ...(threadIds || [])])];
+      const changed = new Set(threadIds || []);
+      threadIds = [...new Set([...recentInbox, ...changed])];
 
       // Independently reconcile stale cached rows to catch archived/deleted
       // mail and eventually refresh scores when custom rules have changed.
@@ -154,11 +155,22 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
         for (const row of existingRows || []) existingMap.set(row.gmail_thread_id, row);
       }
 
-      // Sync new threads first, then refresh existing ones in small parallel batches
-      const orderedIds = [
-        ...ids.filter((id) => !existingMap.has(id)),
-        ...ids.filter((id) => existingMap.has(id)),
-      ];
+      // Fetch missing mail first. Avoid downloading 100 full conversations on every tap.
+      // Always process history changes before committing the cursor. On old schemas,
+      // revisit recent conversations for replies and rotate through older cached rows.
+      const missing = ids.filter(id => !existingMap.has(id) && !changed.has(id));
+      const newest = new Set(recentInbox.slice(0, fullRefresh ? 6 : 3));
+      const reconcile = (cached || []).map(row => row.gmail_thread_id as string)
+        .filter(id => existingMap.has(id) && !newest.has(id) && !changed.has(id))
+        .slice(0, fullRefresh ? 6 : 2);
+      const orderedIds = [...new Set([
+        ...missing.slice(0, 24), ...changed,
+        ...[...newest].filter(id => existingMap.has(id)), ...reconcile,
+      ])];
+      if (missing.length > 24) {
+        morePending = true;
+        checkpoint = undefined;
+      }
 
       const BATCH_SIZE = 4;
       for (let i = 0; i < orderedIds.length; i += BATCH_SIZE) {
@@ -329,7 +341,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
         : err instanceof GmailTokenError && err.reconnect
           ? 'Google authorization expired or was revoked. Reconnect Gmail.'
           : err instanceof GmailReadError
-            ? 'Gmail could not be read. Check permissions or try again.'
+            ? threadFailureReason(err) + '. Check Gmail access or try again later.'
             : 'Account sync failed. Check connection and retry.';
       if (leaseVersion) await supabase
         .from('email_accounts')
