@@ -299,6 +299,7 @@ export async function gmailSendMessage(
   const raw = encodeBase64Url(lines.join('\r\n'));
   const res = await fetch(`${GMAIL_API}/messages/send`, {
     method: 'POST',
+    signal: AbortSignal.timeout(20000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',

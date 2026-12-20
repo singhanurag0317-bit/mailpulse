@@ -25,6 +25,9 @@ test('demo and live workspace use the same shell and tokenized controls, not alt
     assert.match(source, /<WorkspaceHeader/);
     assert.doesNotMatch(source, /\b(?:bg|text|border)-(?:slate|sky|zinc|gray)-\d+/);
   }
+  assert.match(read('../src/app/demo/sample-inbox.tsx'), /<RemindersPanel demo/);
+  assert.match(read('../src/components/CommandCenter.tsx'), /<RemindersPanel/);
+  assert.match(read('../src/components/RemindersPanel.tsx'), /{!demo && <ScheduledDeliveryStatus/);
   assert.match(read('../src/app/layout.tsx'), /<WorkspaceTheme>/);
   assert.match(read('../src/components/WorkspaceHeader.tsx'), /<ThemeToggle/);
 });

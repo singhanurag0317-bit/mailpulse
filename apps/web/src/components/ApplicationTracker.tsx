@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { APPLICATION_STATUSES, applicationCsv, sameApplication, type ApplicationCandidate, type ApplicationRecord, type ApplicationStatus } from '@mailpulse/shared';
-import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { APPLICATION_STATUSES, applicationCsv, sameApplication, buildGoogleCalendarUrl, type ApplicationCandidate, type ApplicationRecord, type ApplicationStatus } from '@mailpulse/shared';
+import { CalendarClock, Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
 
 type Draft = Pick<ApplicationRecord, 'company' | 'role' | 'notes'> & { status: ApplicationStatus | '' };
 type Editor = { draft: Draft; candidate?: ApplicationCandidate; record?: ApplicationRecord };
@@ -16,8 +16,9 @@ async function request(path: string, init?: RequestInit) {
   return data;
 }
 
-export function ApplicationTracker({ candidates, demo = false, onOpenThread }: {
+export function ApplicationTracker({ candidates, demo = false, onOpenThread, onCreateFollowUp }: {
   candidates: ApplicationCandidate[]; demo?: boolean; onOpenThread?: (id: string) => void;
+  onCreateFollowUp?: (data: { title: string; dueAt: string; calendarUrl: string; threadId?: string }) => Promise<boolean>;
 }) {
   const [records, setRecords] = useState<ApplicationRecord[]>([]);
   const [loading, setLoading] = useState(!demo);
@@ -28,6 +29,34 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread }: {
   const [filter, setFilter] = useState<ApplicationStatus | 'All'>('All');
   const [search, setSearch] = useState('');
   const [duplicateConfirmed, setDuplicateConfirmed] = useState(false);
+  const [followUpId, setFollowUpId] = useState<string | null>(null);
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [followUpBusy, setFollowUpBusy] = useState(false);
+  const [followUpStatus, setFollowUpStatus] = useState('');
+  async function saveFollowUp(e: React.FormEvent, record: ApplicationRecord) {
+    e.preventDefault();
+    if (!onCreateFollowUp || followUpBusy || !followUpDate) return;
+    const due = new Date(followUpDate);
+    if (Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
+      setFollowUpStatus('Choose a future date and time.');
+      return;
+    }
+    const title = ('Follow up: ' + record.company + ' · ' + record.role).slice(0,160);
+    setFollowUpBusy(true);
+    setFollowUpStatus('');
+    try {
+      const ok = await onCreateFollowUp({
+        title, dueAt: due.toISOString(), calendarUrl: buildGoogleCalendarUrl({ title, date: due, hasTime: true, details: 'Application follow-up from MailPulse' }),
+        ...(record.sourceThreadId ? { threadId: record.sourceThreadId } : {}),
+      });
+      if (ok) {
+        setFollowUpId(null); setFollowUpDate('');
+        setFollowUpStatus('Follow-up reminder saved. View it in Reminders.');
+      } else setFollowUpStatus('Could not save the reminder. Your selected time is retained.');
+    } catch {
+      setFollowUpStatus('Could not save the reminder. Your selected time is retained.');
+    } finally { setFollowUpBusy(false); }
+  }
   const load = useCallback(async () => {
     if (demo) return;
     setLoading(true); setError(''); setLoadFailed(false);
@@ -115,6 +144,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread }: {
             <button className="btn-primary rounded-lg px-3 py-2 text-sm" disabled={loading || busy || loadFailed} onClick={() => begin()}><Plus className="mr-1 inline h-4 w-4" /> Add application</button>
           </div>
         </header>
+        {followUpStatus && <p role="status" className="rounded-lg border border-line bg-panel p-3 text-sm">{followUpStatus}</p>}
         {error && <p role="alert" className="rounded-lg border border-red-400 bg-panel p-3 text-sm">{error}</p>}
         {loading ? <p role="status" className="text-muted">Loading applications…</p> : loadFailed ? null : <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -165,6 +195,15 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread }: {
                 </div>
                 {r.notes && <p className="mt-2 whitespace-pre-wrap text-sm">{r.notes}</p>}
                 {r.evidence && <p className="mt-2 text-xs text-muted">Source matched “{r.evidence}” {r.sourceThreadId && onOpenThread && <button onClick={() => onOpenThread(r.sourceThreadId!)} className="underline">Read source</button>}</p>}
+                {onCreateFollowUp && <div className="mt-3">
+                  {followUpId === r.id ? <form onSubmit={e => void saveFollowUp(e, r)} className="flex flex-wrap items-end gap-2">
+                    <label className="space-y-1 text-xs font-medium">Follow-up time (local)<input required type="datetime-local" disabled={followUpBusy} value={followUpDate} onChange={e => setFollowUpDate(e.target.value)} className={field + ' block'} /></label>
+                    <button disabled={followUpBusy} type="submit" className="btn-primary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{followUpBusy ? 'Saving…' : 'Save reminder'}</button>
+                    <button disabled={followUpBusy} type="button" onClick={() => { setFollowUpId(null); setFollowUpDate(''); }} className="btn-secondary">Cancel</button>
+                  </form> : <button disabled={followUpBusy} type="button" className="btn-secondary inline-flex items-center gap-2 px-3 py-1.5 text-xs" onClick={() => { setFollowUpId(r.id); setFollowUpDate(''); setFollowUpStatus(''); }}>
+                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Add follow-up
+                  </button>}
+                </div>}
                 <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium">Status history ({r.history.length})</summary><ol className="mt-2 space-y-1">{r.history.map((h, i) => <li key={i}>{h.status} · {new Date(h.at).toLocaleString()}</li>)}</ol></details>
               </li>)}
             </ul>}

@@ -462,13 +462,13 @@ export default function App() {
   };
 
   const handleToggleReminder = async (id: string, completed: boolean) => {
-    setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
-    await toggleReminder(id, completed);
+    if (await toggleReminder(id, completed)) setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, completed } : r)));
+    else showToast('Could not update reminder');
   };
 
   const handleDeleteReminder = async (id: string) => {
-    setReminders((prev) => prev.filter((r) => r.id !== id));
-    await deleteReminder(id);
+    if (await deleteReminder(id)) setReminders((prev) => prev.filter((r) => r.id !== id));
+    else showToast('Could not delete reminder');
     showToast('Reminder deleted');
   };
 

@@ -3,11 +3,12 @@
 import { ApplicationTracker } from '../../components/ApplicationTracker';
 import { HiringHint } from '../../components/HiringHint';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
-import { ArrowLeft, Briefcase, Inbox, ListChecks, Bookmark, LayoutList } from 'lucide-react';
+import { RemindersPanel } from '../../components/RemindersPanel';
+import { ArrowLeft, Briefcase, Inbox, ListChecks, Bookmark, LayoutList, CalendarClock } from 'lucide-react';
 import { applicationCandidate, hiringHint } from '@mailpulse/shared';
 import Link from 'next/link';
-import { useState } from 'react';
-import type { PriorityBreakdown } from '@mailpulse/shared';
+import { useEffect, useState } from 'react';
+import type { PriorityBreakdown, ReminderItem } from '@mailpulse/shared';
 
 type SampleMessage = {
   fromEmail: string;
@@ -28,8 +29,22 @@ const group = {
 const tier = { P1: 'High', P2: 'Medium', NORMAL: 'Normal' } as const;
 
 export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
-  const [tracker, setTracker] = useState(false);
+  const [view, setView] = useState<'inbox' | 'applications' | 'reminders'>('inbox');
+  const tracker = view === 'applications';
   const [filter, setFilter] = useState<Tab>('All');
+  const [items, setItems] = useState<ReminderItem[]>([]);
+  useEffect(() => {
+    const now = Date.now();
+    setItems([
+      { id: 'sample-follow-up', title: 'Follow up with Harbour Labs', threadId: null, completed: false, createdAt: new Date(now).toISOString(), dueAt: new Date(now - 60 * 60_000).toISOString() },
+      { id: 'sample-assessment', title: 'Complete Orchard Careers assessment', threadId: null, completed: false, createdAt: new Date(now).toISOString(), dueAt: new Date(now + 6 * 3600_000).toISOString() },
+      { id: 'sample-interview', title: 'Prepare for Studio Hiring interview', threadId: null, completed: false, createdAt: new Date(now).toISOString(), dueAt: new Date(now + 2 * 24 * 3600_000).toISOString() },
+    ]);
+  }, []);
+  const addReminder = async (data: {title: string; dueAt: string; calendarUrl: string; threadId?: string}) => {
+    setItems(prev => [...prev, { ...data, id: crypto.randomUUID(), threadId: data.threadId ?? null, completed: false, createdAt: new Date().toISOString() }]);
+    return true;
+  };
   const shown = messages.filter((message) => filter === 'Next steps' ? !!hiringHint(message.subject, message.snippet) : filter === 'All' || group[message.priority.category] === filter);
 
   const icons = { All: Inbox, 'Next steps': Bookmark, Hiring: Briefcase, Work: LayoutList, General: Inbox };
@@ -45,7 +60,7 @@ export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside className="shrink-0 border-b border-line bg-panel md:flex md:w-64 md:flex-col md:border-b-0 md:border-r xl:w-72">
           <div className="p-3 md:p-4">
-            <button className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold" onClick={() => setTracker(v => !v)} aria-expanded={tracker}>
+            <button className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold" onClick={() => setView(tracker ? 'inbox' : 'applications')} aria-expanded={tracker}>
               <ListChecks className="h-4 w-4" aria-hidden="true" />
               {tracker ? 'Hide practice tracker' : 'Try application tracker'}
             </button>
@@ -53,19 +68,28 @@ export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
           <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col" aria-label="Filter sample messages">
             {tabs.map((tab) => {
               const Icon = icons[tab];
-              return <button key={tab} type="button" aria-pressed={!tracker && filter === tab} onClick={() => { setFilter(tab); setTracker(false); }} className="nav-item shrink-0 whitespace-nowrap">
+              return <button key={tab} type="button" aria-pressed={view === 'inbox' && filter === tab} onClick={() => { setFilter(tab); setView('inbox'); }} className="nav-item shrink-0 whitespace-nowrap">
                 <Icon className="h-4 w-4" aria-hidden="true" />{tab}
               </button>;
             })}
+            <button type="button" className="nav-item shrink-0 whitespace-nowrap" aria-pressed={view === 'reminders'} onClick={() => setView('reminders')}>
+              <CalendarClock className="h-4 w-4" aria-hidden="true" />Reminders
+            </button>
           </nav>
           <p className="hidden px-6 pt-4 text-xs text-muted md:block">Fictional emails only. No account is connected.</p>
         </aside>
         <div className={tracker ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
-          <ApplicationTracker demo candidates={messages.flatMap(m => {
+          <ApplicationTracker demo onCreateFollowUp={addReminder} candidates={messages.flatMap(m => {
             const c = applicationCandidate(m.fromEmail, m.subject, m.snippet); return c ? [c] : [];
           })} />
         </div>
-        <main className={tracker ? 'hidden' : 'min-h-0 min-w-0 flex-1 overflow-y-auto'}>
+        <div className={view === 'reminders' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+          <RemindersPanel demo isConnected reminders={items} onCreate={addReminder}
+            onToggle={async (id, completed) => { setItems(prev => prev.map(item => item.id === id ? { ...item, completed } : item)); return true; }}
+            onDelete={async id => { setItems(prev => prev.filter(item => item.id !== id)); return true; }}
+          />
+        </div>
+        <main className={view !== 'inbox' ? 'hidden' : 'min-h-0 min-w-0 flex-1 overflow-y-auto'}>
           <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
             <h1 className="text-xl font-semibold tracking-tight">Sample inbox</h1>
             <p className="mt-2 text-sm text-muted">Six fictional emails, ranked by the same rules as the live inbox. Choose Next steps to see hiring signals and delivery failures. No account required.</p>
