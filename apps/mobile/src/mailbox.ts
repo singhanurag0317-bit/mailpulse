@@ -1,4 +1,4 @@
-import type { MobileThread } from './api';
+import type { MobileThread, ApplicationRecord } from './api';
 
 /** Never choose the owner's address as a reply target. A missing recipient requires explicit input. */
 export function replyAddress(thread: MobileThread): string {
@@ -38,4 +38,14 @@ export function reminderGroup(dueAt: string, completed: boolean, now = Date.now(
   if (completed) return 'Completed';
   const due = Date.parse(dueAt);
   return due <= now ? 'Due' : due <= now + 86400000 ? 'Next 24 hours' : 'Later';
+}
+
+export function applicationCsv(records: ApplicationRecord[]): string {
+  const cell = (v: string) => {
+    // Prevent spreadsheet formulas, including those preceded by whitespace or control chars.
+    const safe = /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(v) ? "'" + v : v;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  return ['Company,Role,Status,Source thread,Evidence,Notes,Updated at',
+    ...records.map(r => [r.company, r.role, r.status, r.sourceThreadId || '', r.evidence || '', r.notes, r.updatedAt].map(cell).join(','))].join('\r\n');
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Share, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { applicationCsv } from './mailbox';
 import { APPLICATION_STATUSES, ApplicationCandidate, ApplicationRecord, ApplicationStatus, fetchApplications, removeApplication, saveApplication } from './api';
 import { ThemeColors, formatRelativeTime } from './theme';
 
@@ -62,6 +63,10 @@ export function ApplicationsPanel({c, candidate, clear, followUp}: Props) {
     </Pressable>;
   const duplicate = candidate && items.find(r=>r.sourceThreadId===candidate.sourceId);
   const visible = items.filter(r=>[r.company,r.role,r.status,r.notes].join(' ').toLowerCase().includes(query.toLowerCase().trim()));
+  async function shareVisible() {
+    try { await Share.share({ title: 'MailPulse applications', message: applicationCsv(visible) }); }
+    catch { Alert.alert('Could not share these records. Try a smaller selection.'); }
+  }
   return <ScrollView key={form?'edit':'list'} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:12}}>
     <Text style={title}>{form ? edit?'Edit application':'New application' : 'Applications'}</Text>
     {busy && <Text style={meta}>Updating tracker…</Text>}
@@ -83,7 +88,9 @@ export function ApplicationsPanel({c, candidate, clear, followUp}: Props) {
       </View>
       {edit?.history.map((h,i)=><Text key={i} style={meta}>{h.status} · {formatRelativeTime(h.at)}</Text>)}
     </> : <>
-      <View style={rowStyle}>{button('Add application',()=>start(),true)}{button('Refresh',()=>setReload(n=>n+1))}</View>
+      <View style={rowStyle}>{button('Add application',()=>start(),true)}{button('Refresh',()=>setReload(n=>n+1))}
+        {!!visible.length && !error && button('Share CSV',shareVisible)}
+      </View>
       <TextInput placeholder="Search company, role or status" placeholderTextColor={c.muted} style={input} value={query} onChangeText={setQuery}/>
       {!busy && !error && <Text style={meta}>{visible.length} applications · All accounts</Text>}
       {visible.map(r=><View key={r.id} style={{padding:16,gap:8,borderWidth:1,borderColor:c.line,borderRadius:14,backgroundColor:c.panel}}>

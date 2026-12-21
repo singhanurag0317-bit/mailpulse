@@ -49,3 +49,9 @@ Potential résumé bullets once reviewed by the owner:
 - Added automated regression coverage for hiring rules, session access, request validation, synchronization failure handling and deadline extraction.
 
 Use only the verified test count for the merged commit; do not claim real-user adoption, measured performance gains, verified mobile delivery or multi-tenant isolation without evidence.
+
+## Android 1.1.4 and web inbox
+
+The mailbox selector shows the active address or the number of combined accounts. In combined view the displayed timestamp uses the oldest successful account check. Both inboxes offer All, Unread and Files. Android uses native navigation, notifications and the system share sheet for filtered CSV text. The web uses a desktop reading pane, keyboard shortcuts and a CSV download. Google authorization opens in the web workspace.
+
+See [sync operations](INBOX_SYNC.md) for scheduler verification. In Gmail Accounts, enable notifications and choose Test notification. Verify Android shows the test in the notification shade. For an actual incoming message, check the sender, subject and preview, then tap to open the conversation. Test notification targets only this registration. Disable alerts on this phone removes that registration. Hide sensitive notification content in Android settings if the phone is shared.
