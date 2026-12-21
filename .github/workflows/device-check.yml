@@ -1,7 +1,8 @@
 name: Android inbox verification
 on:
-  push:
-    branches: [qa/device-inbox]
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/device-check.yml", "apps/mobile/tests/device.py", "apps/mobile/tests/fixture.cjs"]
 permissions:
   contents: read
 jobs:
