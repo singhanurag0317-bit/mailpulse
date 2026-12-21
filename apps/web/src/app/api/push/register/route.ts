@@ -1,4 +1,4 @@
-import { pushConfigured } from '@/lib/push';
+import { pushConfigured, validateAndroidRegistration } from '@/lib/push';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
@@ -20,6 +20,11 @@ export async function POST(req: NextRequest) {
 
   if (!isLiveMode() || !pushConfigured()) {
     return NextResponse.json({ ok: false, error: 'Server push setup is incomplete.' }, { status: 503 });
+  }
+
+  if (parsed.data.platform === 'android' &&
+      !await validateAndroidRegistration(parsed.data.token).catch(() => false)) {
+    return NextResponse.json({ ok: false, error: 'Firebase could not verify this registration.' }, { status: 502 });
   }
 
   const supabase = getSupabaseAdmin();
