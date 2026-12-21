@@ -388,3 +388,18 @@ export async function registerPushToken(token: string): Promise<string> {
   if (!response.ok) return 'Could not register this phone. Please try again.';
   return 'This phone is registered for new mail across all connected inboxes. Alerts include the sender, subject and a short preview.';
 }
+
+export async function getMailboxStatus(): Promise<MobileAccount[]> {
+  const response = await fetch(API_BASE_URL + '/api/accounts', {headers: headers()});
+  if (!response.ok) throw new Error('Unable to check accounts');
+  return (await response.json()).accounts;
+}
+
+export async function managePhoneAlerts(token: string, remove: boolean) {
+  const response = await fetch(API_BASE_URL + '/api/push/register', {
+    method: remove ? 'DELETE' : 'PATCH', headers: headers(), body: JSON.stringify({token}),
+  });
+  if (response.status === 422) return 'Enable notifications on this phone first and try again.';
+  if (!response.ok) throw new Error('Device update failed');
+  return remove ? 'Alerts disabled on this phone.' : 'Firebase accepted the test. Check your notification tray.';
+}

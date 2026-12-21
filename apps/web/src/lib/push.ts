@@ -153,13 +153,14 @@ export async function validateAndroidRegistration(token: string): Promise<boolea
   return response.ok;
 }
 
-async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean; receivedAt?: string }): Promise<{ sent: number; skipped?: boolean }> {
+async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean; targetToken?: string; receivedAt?: string }): Promise<{ sent: number; skipped?: boolean }> {
   const config = firebaseConfig();
   if (!config) return { sent: 0, skipped: true };
   const {projectId, sa} = config;
 
   const supabase = getSupabaseAdmin();
   let query = supabase.from('push_devices').select('token, platform').eq('platform', 'android');
+  if (opts.targetToken) query = query.eq('token', opts.targetToken);
   // Never send a newly registered phone historical inbox alerts.
   if (opts.receivedAt) query = query.lte('created_at', opts.receivedAt);
   const { data: devices, error } = await query.order('last_seen_at', { ascending: false }).limit(20);
@@ -209,4 +210,12 @@ async function sendDevicePush(opts: { title: string; body: string; data: Record<
   }
 
   return { sent };
+}
+
+export async function testDevicePush(targetToken: string) {
+  if (!targetToken) throw new Error('Missing device');
+  return sendDevicePush({
+    targetToken, title: 'MailPulse test', body: 'New mail alerts can reach this phone.',
+    highPriority: true, data: { kind: 'test' },
+  });
 }

@@ -1,3 +1,5 @@
+import * as Notifications from 'expo-notifications';
+import { getMailboxStatus, managePhoneAlerts } from './src/api';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -274,6 +276,20 @@ export default function App() {
     const timer = setInterval(check, 120000);
     return () => { clearInterval(timer); subscription.remove(); };
   }, [connected, loadAll]);
+
+  useEffect(() => {
+    if (!connected || page || paging || selected) return;
+    let cancelled = false;
+    const stamp = (items: MobileAccount[]) => JSON.stringify(items.map(a => [a.id,a.syncStatus,a.lastSyncedAt]));
+    const timer = setInterval(async () => {
+      if (AppState.currentState !== 'active' || syncBusy.current) return;
+      try {
+        const latest = await getMailboxStatus();
+        if (!cancelled && !syncBusy.current && stamp(latest) !== stamp(accounts)) await loadAll();
+      } catch { if (!cancelled) setOffline(true); }
+    }, 30000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [connected, accounts, page, paging, selected, loadAll]);
 
   const onRefresh = async () => {
     if (!connected) {
@@ -596,7 +612,41 @@ export default function App() {
   // Filtered threads by account + search
   const visibleThreads = loadedKey === queryKey ? threads : [];
   const dot = (id: string) => accountColors[accounts.findIndex(a => a.id === id) % accountColors.length] || accountColor(id);
+  const response = Notifications.useLastNotificationResponse();
+  const handled = useRef('');
+  useEffect(() => {
+    if (!connected || !response) return;
+    const {identifier,content} = response.notification.request;
+    if (handled.current === identifier) return;
+    handled.current = identifier;
+    void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    const data = content.data;
+    if (data?.kind === 'reminder') switchView('reminders');
+    if (data?.kind !== 'mail' || typeof data.threadId !== 'string') return;
+    const token = session.current;
+    void fetchThreadDetail(data.threadId).catch(() => null).then(thread => {
+      if (session.current !== token) return;
+      if (thread) void openThread(thread);
+      else showToast('Could not open this email. Refresh the inbox.');
+    });
+  }, [connected, response]);
+
+  const manageAlerts = async (remove: boolean) => {
+    setRegisteringPush(true);
+    try {
+      const token = await Notifications.getDevicePushTokenAsync();
+      if (typeof token.data !== 'string') throw new Error();
+      Alert.alert('New mail notifications', await managePhoneAlerts(token.data, remove));
+    } catch {
+      Alert.alert('New mail notifications', 'Check your connection and Android settings, then try again.');
+    } finally { setRegisteringPush(false); }
+  };
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
+  const displayed = selectedAccount ? [selectedAccount] : accounts;
+  const checkedAt = Math.min(...displayed.map(a => Date.parse(a.lastSyncedAt || '')));
+  const syncLabel = displayed.some(a => a.syncStatus === 'error') ? 'Sync needs attention'
+    : syncing || displayed.some(a => a.syncStatus === 'syncing') ? 'Checking Gmail…'
+    : Number.isFinite(checkedAt) ? 'Last sync · ' + formatRelativeTime(new Date(checkedAt).toISOString()) : 'Waiting for first sync';
   const pendingReminders = reminders.filter((r) => !r.completed).sort((a,b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const completedReminders = reminders.filter((r) => r.completed);
 
@@ -847,7 +897,7 @@ export default function App() {
                 {selectedAccount ? <View style={[styles.accountDot,{backgroundColor:dot(selectedAccount.id)}]}/> : <Icon name="layers" size={19} color={c.accent}/>}
                 <View style={{flex:1}}>
                   <Text style={styles.address}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
-                  <Text style={styles.meta}>{selectedAccount?.syncStatus === 'error' ? 'Sync needs attention' : selectedAccount?.lastSyncedAt ? 'Synced ' + formatRelativeTime(selectedAccount.lastSyncedAt) : 'Tap to switch mailbox'}</Text>
+                  <Text style={styles.meta}>{syncLabel}</Text>
                 </View>
                 <Icon name="chevron-down" size={21} color={c.accent}/>
               </Pressable>
@@ -1644,6 +1694,13 @@ export default function App() {
                   setRegisteringPush(false);
                 }
               }}><Text style={styles.secondaryBtnText}>{registeringPush ? 'Registering phone…' : 'Enable new mail notifications'}</Text></Pressable>
+              <Text style={styles.meta}>Alerts show sender, subject and a short preview. Your Android lock screen settings control visibility.</Text>
+              <Pressable accessibilityRole="button" disabled={registeringPush} style={styles.primaryBtnFull} onPress={()=>void manageAlerts(false)}>
+                <Text style={styles.primaryBtnText}>Test notification</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={registeringPush} style={styles.secondaryBtn} onPress={()=>void manageAlerts(true)}>
+                <Text style={styles.secondaryBtnText}>Disable alerts on this phone</Text>
+              </Pressable>
               {accounts.map((acc) => (
                 <View key={acc.id} style={styles.card}>
                   <View style={styles.rowBetween}>
@@ -1675,7 +1732,7 @@ export default function App() {
 
               <Pressable
                 style={styles.primaryBtnFull}
-                onPress={() => void Linking.openURL(API_BASE_URL)}
+                onPress={() => void Linking.openURL(API_BASE_URL + '/?accounts=1')}
               >
                 <Text style={styles.primaryBtnText}>Add Gmail Account on Web Portal</Text>
               </Pressable>

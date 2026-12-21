@@ -1,4 +1,4 @@
-import { pushConfigured, validateAndroidRegistration } from '@/lib/push';
+import { testDevicePush, pushConfigured, validateAndroidRegistration } from '@/lib/push';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
@@ -41,3 +41,26 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: 'Unable to register this device.' }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
+
+async function managePhone(req: NextRequest, remove: boolean) {
+  if (!verifyRequestAccess(req)) return unauthorizedResponse();
+  const parsed = RegisterSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success || parsed.data.platform !== 'android') return NextResponse.json({ok:false}, {status:400});
+  if (!isLiveMode()) return NextResponse.json({ok:false}, {status:503});
+  const { token } = parsed.data;
+  try {
+    if (remove) {
+      const { error } = await getSupabaseAdmin().from('push_devices').delete()
+        .eq('platform', 'android').eq('token', token);
+      if (error) throw error;
+    } else if (!(await testDevicePush(token)).sent) {
+      return NextResponse.json({ok:false}, {status:422});
+    }
+    return NextResponse.json({ok:true});
+  } catch {
+    return NextResponse.json({ok:false}, {status:503});
+  }
+}
+
+export async function PATCH(req: NextRequest) { return managePhone(req, false); }
+export async function DELETE(req: NextRequest) { return managePhone(req, true); }

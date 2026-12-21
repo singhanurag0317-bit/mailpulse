@@ -38,14 +38,14 @@ export function AccountsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-xl border border-line bg-panel shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-line bg-panel shadow-xl">
         <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
           <div>
-            <h3 className="text-sm font-semibold">Gmail Accounts</h3>
+            <h3 className="text-[22px] font-bold">Gmail Accounts</h3>
             <p className="text-xs text-muted">Connect your real Gmail accounts via Google OAuth.</p>
           </div>
           <button
-            onClick={onClose}
+            aria-label="Close accounts" onClick={onClose}
             className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -78,8 +78,8 @@ export function AccountsModal({
                   className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-medium">{acc.label}</div>
-                    <div className="truncate text-[11px] text-muted">
+                    <div className="break-all text-sm font-semibold">{acc.label}</div>
+                    <div className="break-all text-xs text-muted">
                       {acc.email}
                       {acc.lastSyncedAt ? ` · synced ${formatRelativeTime(acc.lastSyncedAt)}` : ' · never synced'}
                     </div>

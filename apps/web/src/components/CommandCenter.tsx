@@ -76,6 +76,7 @@ export function CommandCenter() {
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
 
   const [activeView, setActiveView] = useState<MailboxView | 'reminders' | 'applications'>('unified');
+  const [filter, setFilter] = useState<'All' | 'Unread' | 'Files'>('All');
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
@@ -220,6 +221,8 @@ export function CommandCenter() {
         list = list.filter((t) => !t.isArchived);
     }
 
+    if (filter === 'Unread') list = list.filter(t => t.isUnread);
+    if (filter === 'Files') list = list.filter(t => t.hasAttachments);
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       list = list.filter((t) =>
@@ -235,7 +238,7 @@ export function CommandCenter() {
           new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
         : new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
     );
-  }, [allThreads, activeView, selectedAccountId, searchQuery, now]);
+  }, [allThreads, activeView, selectedAccountId, searchQuery, now, filter]);
 
   const applicationCandidates = useMemo(() => allThreads
     .filter(t => !t.isTrashed)
@@ -403,7 +406,7 @@ export function CommandCenter() {
       if (stale) void handleSync(true);
     };
     void tick();
-    const timer = window.setInterval(tick, 45_000);
+    const timer = window.setInterval(tick, 30_000);
     const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
@@ -653,6 +656,19 @@ export function CommandCenter() {
     handleThreadAction,
   ]);
 
+  useEffect(() => {
+    if (loaded && !locked && new URLSearchParams(window.location.search).get('accounts') === '1') {
+      setAccountsOpen(true);
+      window.history.replaceState(null,'',window.location.pathname);
+    }
+  }, [loaded,locked]);
+  useEffect(() => { setFilter('All'); }, [activeView]);
+  const selectedMailbox = accounts.find(a => a.id === selectedAccountId);
+  const displayed = selectedMailbox ? [selectedMailbox] : accounts;
+  const checkedAt = Math.min(...displayed.map(a => Date.parse(a.lastSyncedAt || '')));
+  const syncLabel = displayed.some(a => a.syncStatus === 'error') ? 'Sync needs attention'
+    : syncing || displayed.some(a => a.syncStatus === 'syncing') ? 'Checking Gmail…'
+    : Number.isFinite(checkedAt) ? 'Last sync · ' + new Date(checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Waiting for first sync';
   if (locked) {
     return (
       <div className="flex h-dvh flex-col bg-canvas">
@@ -664,15 +680,15 @@ export function CommandCenter() {
         >
           <div className="flex items-center gap-2.5">
             <Lock className="h-5 w-5 text-ink" />
-            <h1 className="text-base font-semibold">MailPulse</h1>
+            <h1 className="text-2xl font-bold">Unlock MailPulse</h1>
           </div>
-          <p className="text-xs text-muted">Enter your access key to open your inbox.</p>
+          <p className="text-sm text-muted">Enter your MailPulse access key to open your Gmail accounts.</p>
           <input
             type="password"
             required
             value={accessKeyInput}
             onChange={(e) => setAccessKeyInput(e.target.value)}
-            placeholder="Access key"
+            aria-label="Access key" placeholder="Access key"
             className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-ink/40"
           />
           {authError && <p className="text-xs text-muted">{authError}</p>}
@@ -708,9 +724,10 @@ export function CommandCenter() {
             onClick={() => void handleSync()}
             disabled={syncing}
             title={syncMessage} aria-label="Refresh"
-            className="icon-button disabled:opacity-40"
+            className="btn-primary flex items-center gap-1 rounded-lg p-2 text-xs font-semibold disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
           </button>
           <button
             onClick={() => setActiveView('reminders')}
@@ -746,7 +763,7 @@ export function CommandCenter() {
           )}
         </>}
       >
-        <div className="mx-auto flex min-w-0 w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
+        <div className="mx-auto hidden sm:flex min-w-0 w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
           <Search className="h-4 w-4 text-muted" />
           <input
             value={searchQuery}
@@ -779,7 +796,7 @@ export function CommandCenter() {
               setActiveView(v);
               setSelectedThreadId(null);
             }}
-            onSelectAccount={setSelectedAccountId}
+            onSelectAccount={id=>{setSelectedAccountId(id);setSelectedThreadId(null);}}
             onOpenCompose={() => {
               setComposeInitial(undefined);
               setComposeOpen(true);
@@ -806,7 +823,7 @@ export function CommandCenter() {
                   setMobileMenuOpen(false);
                 }}
                 onSelectAccount={(id) => {
-                  setSelectedAccountId(id);
+                  setSelectedAccountId(id);setSelectedThreadId(null);
                   setMobileMenuOpen(false);
                 }}
                 onOpenCompose={() => {
@@ -919,6 +936,27 @@ export function CommandCenter() {
                 threads={visibleThreads}
                 selectedThreadId={selectedThreadId}
                 title={VIEW_TITLES[activeView]}
+                toolbar={<div className="space-y-2 border-b border-line p-3">
+                  <div className="rounded-xl border border-line bg-canvas px-3 py-2">
+                    <select aria-label="Switch mailbox" value={selectedAccountId}
+                      onChange={e=>{setSelectedAccountId(e.target.value);setSelectedThreadId(null);}}
+                      className="w-full min-w-0 bg-canvas text-sm font-semibold text-[var(--accent)]">
+                      <option value="">All accounts · {accounts.length}</option>
+                      {accounts.map(a=><option key={a.id} value={a.id}>{a.email}</option>)}
+                    </select>
+                    <p className="text-xs text-muted" role="status">{syncLabel}</p>
+                  </div>
+                  <div className="flex gap-2 sm:hidden">
+                    <input type="search" aria-label="Search mail" placeholder="Search sender, subject or text"
+                      value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-sm"/>
+                    <button className="btn-primary rounded-lg px-3 text-sm font-semibold" onClick={()=>{setComposeInitial(undefined);setComposeOpen(true);}}>Compose</button>
+                  </div>
+                  <div className="flex gap-2">{(['All','Unread','Files'] as const).map(f=>
+                    <button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);setSelectedThreadId(null);}}
+                      className={'min-h-10 flex-1 rounded-full border text-sm font-medium '+(filter===f?'btn-primary border-transparent':'border-[var(--control)] text-ink')}>{f}</button>
+                  )}</div>
+                </div>}
                 hasAccounts={accounts.length > 0}
                 onSelectThread={(t) => void handleSelectThread(t)}
                 onQuickAction={(id, action) => void handleThreadAction(id, { action })}
