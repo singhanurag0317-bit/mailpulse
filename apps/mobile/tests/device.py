@@ -9,6 +9,14 @@ def read():
 def check(*names):
     items = read()
     print(items,flush=True)
+    if any("example.org" in label for label,b in items):
+        import io, base64
+        from PIL import Image
+        img=Image.open(io.BytesIO(subprocess.check_output(["adb","exec-out","screencap","-p"]))).convert("RGB")
+        img.thumbnail((360,750))
+        out=io.BytesIO()
+        img.save(out,format="JPEG",quality=68)
+        print("FixtureImage="+base64.b64encode(out.getvalue()).decode(),flush=True)
     for name in names:
         assert any(name.lower() in label.lower() and x2>x1 and y2>y1 for label,(x1,y1,x2,y2) in items), name
     return items

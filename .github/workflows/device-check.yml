@@ -33,21 +33,39 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'system-images;android-34;default;x86_64' 'emulator' >/dev/null
-      - name: Build isolated fixture variant
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools 'system-images;android-34;default;x86_64' 'emulator' >/dev/null
+      - name: Check device tools
         run: |
+          adb version
+          emulator -version
+          python3 -m pip install Pillow
+      - uses: actions/cache/restore@v4
+        id: fixture
+        with:
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          key: inbox-android-34-${{ hashFiles('apps/mobile/App.tsx','apps/mobile/src/**','apps/mobile/app.json','apps/mobile/package-lock.json') }}
+      - name: Build isolated fixture variant
+        if: steps.fixture.outputs.cache-hit != 'true'
+        run: |
+          adb version
           npm ci --workspaces=false --include=dev
           npx expo prebuild --no-install --platform android
           cd android
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' app/src/main/AndroidManifest.xml
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3500m --console=plain > /tmp/build.log || { tail -40 /tmp/build.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: steps.fixture.outputs.cache-hit != 'true'
+        with:
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          key: ${{ steps.fixture.outputs.cache-primary-key }}
       - name: Verify rendered inbox
         run: |
           echo no | avdmanager create avd -n test -k 'system-images;android-34;default;x86_64' -d pixel_5
-          emulator -avd test -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
           node tests/fixture.cjs &
-          timeout 160 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
+          timeout 160 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { tail /tmp/emu.log; exit 1; }
           for n in {1..90}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
           adb shell wm size 720x1500
           adb shell wm density 320
