@@ -209,3 +209,15 @@ test('mail previews bound long text, normalize whitespace and keep emoji intact'
   assert.ok(preview.body.isWellFormed());
   assert.deepEqual(push.mailPreview('', '', '', ''), {title:'New email',body:'(No subject)'});
 });
+
+test('minute checks skip unchanged inboxes and process changed conversations only',async()=>{
+  const f = fixture({delta:()=>({threadIds:[],checkpoint:'121',morePending:false})});
+  assert.equal((await syncAllGmailAccounts({incrementalOnly:true}))[0].synced,0);
+  assert.deepEqual(f.calls,['history:100']);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'121');
+  const next = fixture();
+  assert.deepEqual(await syncAllGmailAccounts({mailbox:'unknown@example.invalid',incrementalOnly:true}),[]);
+  const [r] = await syncAllGmailAccounts({mailbox:'mail@example.invalid',incrementalOnly:true});
+  assert.equal(r.synced,1);
+  assert.deepEqual(next.calls,['history:100','thread:new']);
+});

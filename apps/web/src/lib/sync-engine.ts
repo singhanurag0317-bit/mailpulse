@@ -48,12 +48,13 @@ function cleanMetadata<T>(input: T): T {
   return input;
 }
 
-export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefresh?: boolean } = {}): Promise<SyncAccountResult[]> {
+export async function syncAllGmailAccounts({
+  fullRefresh = false, incrementalOnly = false, mailbox,
+}: { fullRefresh?: boolean; incrementalOnly?: boolean; mailbox?: string } = {}): Promise<SyncAccountResult[]> {
   const supabase = getSupabaseAdmin();
 
-  const { data: accounts, error: accErr } = await supabase
-    .from('email_accounts')
-    .select('*');
+  const query = supabase.from('email_accounts').select('*');
+  const { data: accounts, error: accErr } = await (mailbox ? query.eq('email', mailbox) : query);
   if (accErr) throw accErr;
   if (!accounts?.length) return [];
 
@@ -131,7 +132,10 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
       // recent Gmail mail. Reconcile the present inbox even for an empty delta.
       // Never replace/skip the history cursor when doing this targeted repair.
       const initialImport = bootstrap && (supportsHistory || !account.last_synced_at);
-      const recentInbox = await gmailListThreadIds(accessToken, initialImport || fullRefresh ? 100 : 30, 'in:inbox');
+      // Minute checks and push events only read changed threads. Manual and
+      // periodic repair runs also reconcile cached rows and the recent inbox.
+      const deltaOnly = incrementalOnly && !bootstrap && !fullRefresh && account.sync_status === 'ok';
+      const recentInbox = deltaOnly ? [] : await gmailListThreadIds(accessToken, initialImport || fullRefresh ? 100 : 30, 'in:inbox');
       const changed = new Set(threadIds || []);
       threadIds = [...new Set([...recentInbox, ...changed])];
 
@@ -142,7 +146,7 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
         .eq('account_id', account.id).eq('is_trashed', false)
         .order('updated_at', { ascending: true }).order('id', { ascending: true });
       if (!initialImport && !fullRefresh) cachedQuery = cachedQuery.lt('updated_at', new Date(Date.now() - 24 * 3600_000).toISOString());
-      const { data: cached, error: cachedError } = await cachedQuery.limit(initialImport || fullRefresh ? 140 : 20);
+      const { data: cached, error: cachedError } = deltaOnly ? {data: [], error: null} : await cachedQuery.limit(initialImport || fullRefresh ? 140 : 20);
       if (cachedError) throw new Error('Could not read cached threads');
       const ids = boundedRefreshIds(threadIds || [], (cached || []).map(row => row.gmail_thread_id), initialImport || fullRefresh ? 40 : 20);
 
