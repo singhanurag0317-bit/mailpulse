@@ -7,6 +7,7 @@ import { categoryMeta, formatRelativeTime } from '@/lib/format';
 interface ThreadListProps {
   threads: EmailThread[];
   selectedThreadId: string | null;
+  toolbar?: React.ReactNode;
   title: string;
   hasAccounts: boolean;
   onSelectThread: (thread: EmailThread) => void;
@@ -18,6 +19,7 @@ export function ThreadList({
   threads,
   selectedThreadId,
   title,
+  toolbar,
   hasAccounts,
   onSelectThread,
   onQuickAction,
@@ -26,12 +28,13 @@ export function ThreadList({
   return (
     <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[400px] xl:w-[460px] shrink-0">
       <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="text-xl font-semibold">{title}</h2>
+        <h2 className="text-[28px] leading-tight font-bold">{title}</h2>
         <span className="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
           {threads.length}
         </span>
       </div>
 
+      {toolbar}
       <div className="flex-1 overflow-y-auto divide-y divide-line">
         {threads.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
@@ -112,7 +115,7 @@ export function ThreadList({
                       {cat.label}
                     </span>
                   )}
-                  <span className="min-w-0 break-all font-medium text-ink" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
+                  <span className="min-w-0 break-all font-semibold text-[var(--accent)]" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
                   {thread.hasAttachments && <Paperclip className="h-3.5 w-3.5" />}
                   {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 

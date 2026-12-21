@@ -2,6 +2,7 @@
 begin;
 create extension if not exists pg_cron;
 create extension if not exists pg_net with schema extensions;
+revoke usage on schema net from public, anon, authenticated;
 create table if not exists public.mailpulse_sync_ticks (
   ticket uuid primary key default gen_random_uuid(),
   expires_at timestamptz not null default now() + interval '55 seconds',
