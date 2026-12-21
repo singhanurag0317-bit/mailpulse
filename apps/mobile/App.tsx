@@ -141,6 +141,7 @@ export default function App() {
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [registeringPush, setRegisteringPush] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
 
   // Compose state
@@ -1633,10 +1634,16 @@ export default function App() {
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.detailPad}>
-              <Pressable style={styles.secondaryBtn} onPress={async()=>{
-                const ok = await setupAndroidPushNotifications().catch(()=>false);
-                showToast(ok ? 'Device registered' : 'Push unavailable. Check permission and Firebase setup.');
-              }}><Text style={styles.secondaryBtnText}>Enable priority notifications</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={registeringPush} style={styles.secondaryBtn} onPress={async () => {
+                setRegisteringPush(true);
+                try {
+                  Alert.alert('Priority notifications', await setupAndroidPushNotifications());
+                } catch {
+                  Alert.alert('Priority notifications', 'Check your Android notification settings and try again.');
+                } finally {
+                  setRegisteringPush(false);
+                }
+              }}><Text style={styles.secondaryBtnText}>{registeringPush ? 'Registering phone…' : 'Enable priority notifications'}</Text></Pressable>
               {accounts.map((acc) => (
                 <View key={acc.id} style={styles.card}>
                   <View style={styles.rowBetween}>

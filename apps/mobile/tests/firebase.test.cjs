@@ -33,3 +33,17 @@ test('Firebase build accepts only a matching Android client and keeps the app id
   write(fixture);
   assert.throws(()=>configure({config}), /Android client/);
 });
+
+test('notifications profile requires a Firebase file on the build worker only', t => {
+  const profile = require('../eas.json').build.notifications;
+  assert.equal(profile.environment, 'preview');
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, ...profile.env, GOOGLE_SERVICES_JSON: '', EAS_BUILD: 'false' };
+  t.mock.method(fs, 'existsSync', () => false);
+  assert.equal(configure({config}), config);
+  process.env.EAS_BUILD = 'true';
+  assert.throws(() => configure({config}), /GOOGLE_SERVICES_JSON/);
+  delete process.env.MAILPULSE_REQUIRE_FIREBASE;
+  assert.equal(configure({config}), config);
+});

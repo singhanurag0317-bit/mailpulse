@@ -371,8 +371,9 @@ export function buildGoogleCalendarUrl(title: string, dueDate: Date): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export async function registerPushToken(token: string): Promise<boolean> {
-  if (!isApiConfigured() || !runtimeAccessKey) return false;
+export async function registerPushToken(token: string): Promise<string> {
+  const signIn = 'Connect MailPulse with your access key first.';
+  if (!isApiConfigured() || !runtimeAccessKey) return signIn;
   const response = await fetch(`${API_BASE_URL}/api/push/register`, {
     method: 'POST',
     headers: headers(),
@@ -382,5 +383,8 @@ export async function registerPushToken(token: string): Promise<boolean> {
       label: 'Android Phone',
     }),
   });
-  return response.ok;
+  if (response.status === 401 || response.status === 403) return signIn;
+  if (response.status === 503) return 'The MailPulse server still needs Firebase setup. Your phone settings are fine.';
+  if (!response.ok) return 'Could not register this phone. Please try again.';
+  return 'This phone is registered for priority alerts. Email contents stay private.';
 }

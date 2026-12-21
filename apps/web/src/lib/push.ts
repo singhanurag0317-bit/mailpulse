@@ -50,14 +50,12 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
 }
 
 export async function sendPriorityPushNotification(opts: {
-  title: string;
-  body: string;
   threadId: string;
   priorityTier: string;
 }): Promise<{ sent: number; skipped?: boolean }> {
   return sendDevicePush({
-    title: `[${opts.priorityTier}] ${opts.title}`,
-    body: opts.body,
+    title: 'MailPulse · Important email',
+    body: 'Open MailPulse to read your new message.',
     data: { threadId: opts.threadId, priorityTier: opts.priorityTier },
     highPriority: opts.priorityTier === 'P1',
   });

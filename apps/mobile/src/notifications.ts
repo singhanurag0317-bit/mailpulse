@@ -14,8 +14,8 @@ Notifications.setNotificationHandler({
 /**
  * Registers the Android device's native FCM token (100% free tier) with MailPulse backend.
  */
-export async function setupAndroidPushNotifications(): Promise<boolean> {
-  if (!Device.isDevice || Platform.OS !== 'android') return false;
+export async function setupAndroidPushNotifications(): Promise<string> {
+  if (!Device.isDevice || Platform.OS !== 'android') return 'Use a physical Android phone to enable alerts.';
 
   await Notifications.setNotificationChannelAsync('priority', {
     name: 'Important Emails (P1/P2)',
@@ -30,15 +30,13 @@ export async function setupAndroidPushNotifications(): Promise<boolean> {
     const { status } = await Notifications.requestPermissionsAsync();
     finalStatus = status;
   }
-  if (finalStatus !== 'granted') return false;
+  if (finalStatus !== 'granted') return 'Allow notifications for MailPulse in Android settings, then try again.';
 
-  try {
-    const deviceToken = await Notifications.getDevicePushTokenAsync();
-    if (typeof deviceToken.data === 'string' && deviceToken.data.length > 10) {
-      return await registerPushToken(deviceToken.data);
-    }
-  } catch {
-    // FCM google-services.json required for production APK push delivery
+  const deviceToken = await Notifications.getDevicePushTokenAsync().catch(() => null);
+  if (typeof deviceToken?.data !== 'string' || deviceToken.data.length <= 10) {
+    return 'Could not get a Firebase token. Check Google Play services and use the Firebase-enabled APK.';
   }
-  return false;
+  return registerPushToken(deviceToken.data).catch(() =>
+    'Could not reach MailPulse. Check your connection and try again.'
+  );
 }

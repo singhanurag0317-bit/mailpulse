@@ -5,6 +5,9 @@ const path = require('node:path');
 module.exports = ({ config }) => {
   const local = path.join(__dirname, 'google-services.json');
   const file = process.env.GOOGLE_SERVICES_JSON || (fs.existsSync(local) ? local : null);
+  if (!file && process.env.EAS_BUILD === 'true' && process.env.MAILPULSE_REQUIRE_FIREBASE === '1') {
+    throw new Error('Add GOOGLE_SERVICES_JSON to the Expo preview environment before building notifications.');
+  }
   if (!file) return config;
   let androidConfig;
   try {

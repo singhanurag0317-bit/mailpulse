@@ -283,8 +283,6 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
             upserted?.id
           ) {
             const pushRes = await sendPriorityPushNotification({
-              title: firstMsg.subject,
-              body: `${latestMsg.fromName} (${account.label}): ${snippet}`,
               threadId: upserted.id,
               priorityTier: scored.tier,
             }).catch(() => ({ sent: 0 }));
