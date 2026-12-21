@@ -23,6 +23,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Prepare Android SDK
         run: |
           test -e /dev/kvm
@@ -37,7 +41,7 @@ jobs:
           npx expo prebuild --no-install --platform android
           cd android
           sed -i 's/<application /<application android:usesCleartextTraffic="true" /' app/src/main/AndroidManifest.xml
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --max-workers=3 --console=plain > /tmp/build.log || { tail -40 /tmp/build.log; exit 1; }
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3500m --console=plain > /tmp/build.log || { tail -40 /tmp/build.log; exit 1; }
       - name: Verify rendered inbox
         run: |
           echo no | avdmanager create avd -n test -k 'system-images;android-34;default;x86_64' -d pixel_5
