@@ -47,7 +47,7 @@ const privateRoutes = [
   ['/api/accounts', 'GET'], ['/api/accounts?id=synthetic', 'DELETE'],
   ['/api/threads', 'GET'], ['/api/threads/fake', 'GET'],
   ['/api/threads/fake', 'PATCH'], ['/api/threads/fake/attachments/fake', 'GET'],
-  ['/api/send', 'POST'], ['/api/sync', 'POST'], ['/api/rules', 'GET'],
+  ['/api/send', 'POST'], ['/api/sync', 'POST'], ['/api/sync/tick','POST'], ['/api/sync/gmail','POST'], ['/api/rules', 'GET'],
   ['/api/reminders', 'GET'], ['/api/jobs','GET'], ['/api/jobs','POST'], ['/api/applications', 'GET'], ['/api/applications', 'POST'], ['/api/applications', 'PATCH'], ['/api/applications', 'DELETE'], ['/api/push/register', 'POST'], ['/api/auth/google/start', 'GET'],
 ];
 

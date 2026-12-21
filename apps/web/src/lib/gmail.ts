@@ -356,11 +356,12 @@ export async function gmailStartWatch(
     },
     body: JSON.stringify({
       labelIds: ['INBOX'],
+      labelFilterBehavior: 'INCLUDE',
       topicName,
     }),
   });
   if (!res.ok) {
-    throw new Error(`Gmail watch failed: ${await res.text()}`);
+    throw new Error('Gmail watch failed');
   }
   return res.json();
 }

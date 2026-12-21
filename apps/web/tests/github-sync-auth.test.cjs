@@ -56,3 +56,19 @@ test('key lookup fails closed on errors, ambiguous keys and invalid key types',a
   for(const loadKeys of [async()=>{throw Error('unavailable');},async()=>[key,key],async()=>[{...key,kty:'EC'}]])
     assert.equal(await verifyGitHubSyncToken(token(),{now,loadKeys}),false);
 });
+
+test('Gmail events require Google signature, exact service identity, endpoint and subscription',async()=>{
+  const {validEventIdentity,eventMailbox}=require('../.test-build/gmail-events.js');
+  const email='sync@test.iam.gserviceaccount.com', aud=SYNC_AUDIENCE+'/gmail';
+  const google={email,aud,iss:'https://accounts.google.com',email_verified:true};
+  const valid = overrides => validEventIdentity('Bearer '+token({...google,...overrides}),email,aud,async()=>[key],now);
+  assert.equal(await valid({}),true);
+  for (const data of [{iss:'evil'},{email:'other'},{email_verified:false},{exp:now},{aud:'other'}]) {
+    assert.equal(await valid(data),false);
+  }
+  assert.equal(await validEventIdentity('Bearer '+token(google)+'bad',email,aud,async()=>[key],now),false);
+  const envelope={subscription:'sub',message:{data:encode({emailAddress:'mail@example.invalid',historyId:'9007199254740993'})}};
+  assert.equal(eventMailbox(envelope,'sub'),'mail@example.invalid');
+  assert.equal(eventMailbox(envelope,'other'),null);
+  assert.equal(eventMailbox({},'sub'),null);
+});
