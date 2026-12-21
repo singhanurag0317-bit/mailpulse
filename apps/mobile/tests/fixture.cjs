@@ -6,5 +6,5 @@ http.createServer((req,res)=>{
  const p=new URL(req.url,'http://localhost').searchParams;
  const filter=p.get('filter');
  res.writeHead(200,{'Content-Type':'application/json'});
- res.end(JSON.stringify({mode:'live',accounts,rules:[],reminders:[],threads:threads.filter(t=>(!p.get('accountId')||p.get('accountId')===t.accountId)&&(filter==='Files'?t.hasAttachments:filter==='Unread'?t.isUnread:true))}));
+ res.end(JSON.stringify({mode:'live',accessKeyRequired:true,unlocked:true,accounts,rules:[],reminders:[],threads:threads.filter(t=>(!p.get('accountId')||p.get('accountId')===t.accountId)&&(filter==='Files'?t.hasAttachments:filter==='Unread'?t.isUnread:true))}));
 }).listen(8777,'127.0.0.1');
