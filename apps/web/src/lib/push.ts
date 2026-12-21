@@ -49,15 +49,16 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
-export async function sendPriorityPushNotification(opts: {
+export async function sendNewMailNotification(opts: {
   threadId: string;
-  priorityTier: string;
+  receivedAt: string;
 }): Promise<{ sent: number; skipped?: boolean }> {
   return sendDevicePush({
-    title: 'MailPulse · Important email',
+    title: 'MailPulse · New email',
     body: 'Open MailPulse to read your new message.',
-    data: { threadId: opts.threadId, priorityTier: opts.priorityTier },
-    highPriority: opts.priorityTier === 'P1',
+    data: { threadId: opts.threadId, kind: 'mail' },
+    receivedAt: opts.receivedAt,
+    highPriority: true,
   });
 }
 
@@ -87,13 +88,16 @@ export function pushConfigured() {
   return Boolean(firebaseConfig());
 }
 
-async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean }): Promise<{ sent: number; skipped?: boolean }> {
+async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean; receivedAt?: string }): Promise<{ sent: number; skipped?: boolean }> {
   const config = firebaseConfig();
   if (!config) return { sent: 0, skipped: true };
   const {projectId, sa} = config;
 
   const supabase = getSupabaseAdmin();
-  const { data: devices, error } = await supabase.from('push_devices').select('token, platform').order('last_seen_at', { ascending: false }).limit(20);
+  let query = supabase.from('push_devices').select('token, platform').eq('platform', 'android');
+  // Never send a newly registered phone historical inbox alerts.
+  if (opts.receivedAt) query = query.lte('created_at', opts.receivedAt);
+  const { data: devices, error } = await query.order('last_seen_at', { ascending: false }).limit(20);
   if (error) throw new Error('Could not read push devices');
   if (!devices?.length) {
     return { sent: 0, skipped: true };

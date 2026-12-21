@@ -16,7 +16,7 @@ import {
   refreshAccessToken,
 } from './gmail';
 import { boundedRefreshIds, eligibleForPush, GmailReadError, shouldCacheThread } from './gmail-sync';
-import { sendPriorityPushNotification } from './push';
+import { sendNewMailNotification } from './push';
 import { getSupabaseAdmin } from './supabase';
 
 import { settleSyncBatch, SyncAccountResult } from './sync-results';
@@ -277,22 +277,24 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
           synced += 1;
           if (!existing) newThreads += 1;
 
-          if (
-            eligibleForPush(labels, existing?.notified_at, existing?.snoozed_until) &&
-            (scored.tier === 'P1' || scored.tier === 'P2') &&
-            upserted?.id
-          ) {
-            const pushRes = await sendPriorityPushNotification({
-              threadId: upserted.id,
-              priorityTier: scored.tier,
-            }).catch(() => ({ sent: 0 }));
-            if (pushRes.sent > 0) {
-              notified += 1;
-              await supabase
-                .from('email_threads')
-                .update({ notified_at: new Date().toISOString() })
-                .eq('id', upserted.id);
-            }
+          // Gmail labels belong to individual messages. A sent reply can share a
+          // conversation with an unread inbox message. Only alert for the latter.
+          const now = Date.now();
+          const since = Math.max(now - 86400000, Date.parse(existing?.notified_at || '') || 0,
+            Date.parse(account.created_at || '') || 0);
+          const arrivals = messages.filter(m => Number(m.internalDate) > since &&
+            Number(m.internalDate) <= now && eligibleForPush(m.labelIds || [], null, existing?.snoozed_until, now))
+            .sort((a,b) => Number(a.internalDate) - Number(b.internalDate));
+          for (const message of arrivals) {
+            const receivedAt = new Date(Number(message.internalDate)).toISOString();
+            const pushRes = await sendNewMailNotification({ threadId: upserted.id, receivedAt })
+              .catch(() => ({ sent: 0 }));
+            if (!pushRes.sent) continue;
+            notified += 1;
+            // Use Gmail arrival time so a reply arriving during sync stays eligible.
+            const { error } = await supabase.from('email_threads')
+              .update({ notified_at: receivedAt }).eq('id', upserted.id);
+            if (error) throw databaseFailure(error.code);
           }
         }, reason => {
           const label = threadFailureReason(reason);

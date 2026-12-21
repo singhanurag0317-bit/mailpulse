@@ -18,7 +18,7 @@ export async function setupAndroidPushNotifications(): Promise<string> {
   if (!Device.isDevice || Platform.OS !== 'android') return 'Use a physical Android phone to enable alerts.';
 
   await Notifications.setNotificationChannelAsync('priority', {
-    name: 'Important Emails (P1/P2)',
+    name: 'New mail',
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 100, 200],
     lightColor: '#22d3ee',
