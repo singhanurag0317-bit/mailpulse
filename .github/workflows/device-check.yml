@@ -1,0 +1,54 @@
+name: Android inbox verification
+on:
+  push:
+    branches: [qa/device-inbox]
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:8777
+      CI: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare Android SDK
+        run: |
+          test -e /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'system-images;android-34;default;x86_64' 'emulator' >/dev/null
+      - name: Build isolated fixture variant
+        run: |
+          npm ci --workspaces=false --include=dev
+          npx expo prebuild --no-install --platform android
+          cd android
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' app/src/main/AndroidManifest.xml
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --max-workers=3 --console=plain > /tmp/build.log || { tail -40 /tmp/build.log; exit 1; }
+      - name: Verify rendered inbox
+        run: |
+          echo no | avdmanager create avd -n test -k 'system-images;android-34;default;x86_64' -d pixel_5
+          emulator -avd test -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
+          node tests/fixture.cjs &
+          timeout 160 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
+          for n in {1..90}; do if adb shell getprop sys.boot_completed | grep -q 1; then break; fi; sleep 2; done
+          adb shell wm size 720x1500
+          adb shell wm density 320
+          adb shell input keyevent 82
+          adb reverse tcp:8777 tcp:8777
+          adb install android/app/build/outputs/apk/release/app-release.apk
+          adb shell am start -W com.mailpulse.app/.MainActivity
+          sleep 9
+          python3 tests/device.py || { adb logcat -d -s AndroidRuntime:E ReactNativeJS:E | tail -30; exit 1; }
