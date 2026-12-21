@@ -14,6 +14,11 @@
         "EXPO_PUBLIC_API_URL": "https://mailpulse-omega.vercel.app"
       }
     },
+    "notifications": {
+      "extends": "preview",
+      "environment": "preview",
+      "env": { "MAILPULSE_REQUIRE_FIREBASE": "1" }
+    },
     "production": {
       "node": "22.14.0",
       "android": {
