@@ -29,3 +29,12 @@ test('button text, mailbox addresses and labels have 4.5:1 contrast',()=>{
     assert.ok((hi+.05)/(lo+.05)>=4.5);
   }
 });
+
+test('tracker shares only supplied records and quotes spreadsheet formulas', () => {
+  const {applicationCsv} = require('../src/mailbox.ts');
+  const data = applicationCsv([{company:' =1',role:'A,"B"',status:'Applied',notes:'@SUM',updatedAt:'today'}]);
+  assert.equal(data.split('\r\n').length,2);
+  assert.ok(data.includes("' =1"));
+  assert.ok(data.includes("'@SUM"));
+  assert.ok(data.includes('"A,""B"""'));
+});
