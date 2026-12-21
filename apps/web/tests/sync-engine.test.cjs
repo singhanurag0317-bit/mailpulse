@@ -175,7 +175,7 @@ test('large initial import resumes missing mail before reporting completion',asy
   assert.equal(f.rows.email_accounts[0].sync_history_id,'150');
 });
 
-test('ordinary inbox arrivals and replies notify once without forwarding email content', async () => {
+test('ordinary inbox arrivals and replies notify once with the matching message preview', async () => {
   const now = Date.now();
   const thread = rawThread('new',['INBOX','UNREAD']);
   const add = (age, labels = ['INBOX','UNREAD']) => thread.messages.push({
@@ -183,6 +183,7 @@ test('ordinary inbox arrivals and replies notify once without forwarding email c
   });
   thread.messages[0].internalDate = String(now-90000000);
   add(6000);
+  thread.messages.at(-1).snippet = 'Interview &amp; meeting &#128197;';
   add(5000,['INBOX','SENT','UNREAD']);
   add(4000,['INBOX','UNREAD','DRAFT']);
   add(3000,['INBOX']);
@@ -191,10 +192,20 @@ test('ordinary inbox arrivals and replies notify once without forwarding email c
   push.sendNewMailNotification = async data => {sent.push(data); return {sent:1};};
   await syncAllGmailAccounts();
   await syncAllGmailAccounts();
-  assert.deepEqual(sent,[{threadId:'new',receivedAt:new Date(now-6000).toISOString()}]);
+  assert.deepEqual(sent,[{threadId:'new',receivedAt:new Date(now-6000).toISOString(),
+    title:'Synthetic · Test',body:'Synthetic message\nInterview & meeting 📅'}]);
   add(2000);
   add(1000);
   await syncAllGmailAccounts();
   await syncAllGmailAccounts();
   assert.equal(sent.length,3);
+});
+
+test('mail previews bound long text, normalize whitespace and keep emoji intact', () => {
+  const preview = push.mailPreview('A\nB', 'Work', 'A'.repeat(90), 'x'.repeat(108)+'😀rest');
+  assert.equal(preview.title, 'A B · Work');
+  assert.ok(preview.body.length <= 180);
+  assert.equal(preview.body.split('\n').length, 2);
+  assert.ok(preview.body.isWellFormed());
+  assert.deepEqual(push.mailPreview('', '', '', ''), {title:'New email',body:'(No subject)'});
 });

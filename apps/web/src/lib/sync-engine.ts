@@ -16,7 +16,7 @@ import {
   refreshAccessToken,
 } from './gmail';
 import { boundedRefreshIds, eligibleForPush, GmailReadError, shouldCacheThread } from './gmail-sync';
-import { sendNewMailNotification } from './push';
+import { mailPreview, sendNewMailNotification } from './push';
 import { getSupabaseAdmin } from './supabase';
 
 import { settleSyncBatch, SyncAccountResult } from './sync-results';
@@ -287,7 +287,10 @@ export async function syncAllGmailAccounts({ fullRefresh = false }: { fullRefres
             .sort((a,b) => Number(a.internalDate) - Number(b.internalDate));
           for (const message of arrivals) {
             const receivedAt = new Date(Number(message.internalDate)).toISOString();
-            const pushRes = await sendNewMailNotification({ threadId: upserted.id, receivedAt })
+            const arrival = parseGmailMessage(message);
+            const preview = mailPreview(arrival.fromName || arrival.fromEmail, account.label || account.email,
+              arrival.subject, message.snippet?.trim() || arrival.bodyText);
+            const pushRes = await sendNewMailNotification({ threadId: upserted.id, receivedAt, ...preview })
               .catch(() => ({ sent: 0 }));
             if (!pushRes.sent) continue;
             notified += 1;
