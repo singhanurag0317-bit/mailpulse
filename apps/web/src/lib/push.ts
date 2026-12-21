@@ -88,6 +88,23 @@ export function pushConfigured() {
   return Boolean(firebaseConfig());
 }
 
+// Verify sender permissions and the Android token without delivering a message.
+export async function validateAndroidRegistration(token: string): Promise<boolean> {
+  const config = firebaseConfig();
+  if (!config) return false;
+  const accessToken = await getFcmAccessToken(config.sa);
+  const response = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${config.projectId}/messages:send`,
+    {
+      method: 'POST',
+      signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ validate_only: true, message: { token, data: { kind: 'registration' } } }),
+    }
+  );
+  return response.ok;
+}
+
 async function sendDevicePush(opts: { title: string; body: string; data: Record<string,string>; highPriority: boolean; receivedAt?: string }): Promise<{ sent: number; skipped?: boolean }> {
   const config = firebaseConfig();
   if (!config) return { sent: 0, skipped: true };

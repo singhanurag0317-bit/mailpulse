@@ -56,3 +56,24 @@ test('legacy static session hashes and tokens signed with old keys are rejected'
   process.env.MAILPULSE_ACCESS_KEY = 'rotated-synthetic-test-key';
   assert.equal(auth.verifyRequestAccess(request({cookie:'mp_session='+token})), false);
 });
+
+test('FCM device verification uses validation only and rejects provider errors', async t => {
+  const { validateAndroidRegistration } = require('../.test-build/push.js');
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  const {privateKey} = require('node:crypto').generateKeyPairSync('rsa',{modulusLength:2048});
+  process.env = {...env, FCM_PROJECT_ID:'synthetic-project', FCM_SERVICE_ACCOUNT_JSON:JSON.stringify({
+    project_id:'synthetic-project', client_email:'sender@example.invalid',
+    private_key:privateKey.export({type:'pkcs8',format:'pem'}),
+  })};
+  let status = 403;
+  t.mock.method(global,'fetch',async (url, opts) => {
+    if (url === 'https://oauth2.googleapis.com/token') return Response.json({access_token:'synthetic'});
+    assert.equal(url,'https://fcm.googleapis.com/v1/projects/synthetic-project/messages:send');
+    assert.deepEqual(JSON.parse(opts.body),{validate_only:true,message:{token:'synthetic-device',data:{kind:'registration'}}});
+    return new Response(null,{status});
+  });
+  assert.equal(await validateAndroidRegistration('synthetic-device'),false);
+  status = 200;
+  assert.equal(await validateAndroidRegistration('synthetic-device'),true);
+});
