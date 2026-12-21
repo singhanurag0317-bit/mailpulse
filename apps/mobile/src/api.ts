@@ -386,5 +386,5 @@ export async function registerPushToken(token: string): Promise<string> {
   if (response.status === 401 || response.status === 403) return signIn;
   if (response.status === 503) return 'The MailPulse server still needs Firebase setup. Your phone settings are fine.';
   if (!response.ok) return 'Could not register this phone. Please try again.';
-  return 'This phone is registered for priority alerts. Email contents stay private.';
+  return 'This phone is registered for new mail across all connected inboxes. Email contents stay private.';
 }

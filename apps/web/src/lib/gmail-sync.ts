@@ -109,6 +109,6 @@ export function shouldCacheThread(labels: string[], alreadyCached: boolean): boo
 }
 
 export function eligibleForPush(labels: string[], notifiedAt: string | null | undefined, snoozedUntil: string | null | undefined, now = Date.now()): boolean {
-  return labels.includes('INBOX') && labels.includes('UNREAD') && !labels.includes('TRASH') && !labels.includes('SPAM') &&
+  return !labels.includes('SENT') && !labels.includes('DRAFT') && labels.includes('INBOX') && labels.includes('UNREAD') && !labels.includes('TRASH') && !labels.includes('SPAM') &&
     !notifiedAt && !(snoozedUntil && Date.parse(snoozedUntil) > now);
 }

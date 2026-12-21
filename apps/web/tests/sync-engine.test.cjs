@@ -57,7 +57,7 @@ function fixture({ account = {}, threads = [], inbox = ['new'], delta, getThread
     if (getThread) return getThread(id);
     return rawThread(id,['INBOX','UNREAD']);
   };
-  push.sendPriorityPushNotification = async () => ({sent:0});
+  push.sendNewMailNotification = async () => ({sent:0});
   delete process.env.GMAIL_PUBSUB_TOPIC;
   return {rows,calls};
 }
@@ -173,4 +173,28 @@ test('large initial import resumes missing mail before reporting completion',asy
   assert.equal(done.newThreads,6);
   assert.equal(done.error,undefined);
   assert.equal(f.rows.email_accounts[0].sync_history_id,'150');
+});
+
+test('ordinary inbox arrivals and replies notify once without forwarding email content', async () => {
+  const now = Date.now();
+  const thread = rawThread('new',['INBOX','UNREAD']);
+  const add = (age, labels = ['INBOX','UNREAD']) => thread.messages.push({
+    ...thread.messages[0], id:String(age), internalDate:String(now-age), labelIds:labels,
+  });
+  thread.messages[0].internalDate = String(now-90000000);
+  add(6000);
+  add(5000,['INBOX','SENT','UNREAD']);
+  add(4000,['INBOX','UNREAD','DRAFT']);
+  add(3000,['INBOX']);
+  fixture({getThread:()=>thread});
+  const sent = [];
+  push.sendNewMailNotification = async data => {sent.push(data); return {sent:1};};
+  await syncAllGmailAccounts();
+  await syncAllGmailAccounts();
+  assert.deepEqual(sent,[{threadId:'new',receivedAt:new Date(now-6000).toISOString()}]);
+  add(2000);
+  add(1000);
+  await syncAllGmailAccounts();
+  await syncAllGmailAccounts();
+  assert.equal(sent.length,3);
 });

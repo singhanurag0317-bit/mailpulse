@@ -1637,13 +1637,13 @@ export default function App() {
               <Pressable accessibilityRole="button" disabled={registeringPush} style={styles.secondaryBtn} onPress={async () => {
                 setRegisteringPush(true);
                 try {
-                  Alert.alert('Priority notifications', await setupAndroidPushNotifications());
+                  Alert.alert('New mail notifications', await setupAndroidPushNotifications());
                 } catch {
-                  Alert.alert('Priority notifications', 'Check your Android notification settings and try again.');
+                  Alert.alert('New mail notifications', 'Check your Android notification settings and try again.');
                 } finally {
                   setRegisteringPush(false);
                 }
-              }}><Text style={styles.secondaryBtnText}>{registeringPush ? 'Registering phone…' : 'Enable priority notifications'}</Text></Pressable>
+              }}><Text style={styles.secondaryBtnText}>{registeringPush ? 'Registering phone…' : 'Enable new mail notifications'}</Text></Pressable>
               {accounts.map((acc) => (
                 <View key={acc.id} style={styles.card}>
                   <View style={styles.rowBetween}>
