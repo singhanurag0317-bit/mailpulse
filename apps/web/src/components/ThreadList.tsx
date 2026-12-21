@@ -1,12 +1,13 @@
 'use client';
 
-import { Archive, Calendar, Inbox, Paperclip, Star } from 'lucide-react';
+import { Archive, Calendar, Inbox, SquarePen, Paperclip, Star } from 'lucide-react';
 import { EmailThread } from '@mailpulse/shared';
 import { categoryMeta, formatRelativeTime } from '@/lib/format';
 
 interface ThreadListProps {
   threads: EmailThread[];
   selectedThreadId: string | null;
+  onCompose: () => void;
   toolbar?: React.ReactNode;
   title: string;
   hasAccounts: boolean;
@@ -20,6 +21,7 @@ export function ThreadList({
   selectedThreadId,
   title,
   toolbar,
+  onCompose,
   hasAccounts,
   onSelectThread,
   onQuickAction,
@@ -27,9 +29,12 @@ export function ThreadList({
 }: ThreadListProps) {
   return (
     <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[400px] xl:w-[460px] shrink-0">
-      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="text-[28px] leading-tight font-bold">{title}</h2>
-        <span className="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
+      <div className="flex items-center justify-between sm:border-b border-line px-3 sm:px-5 py-3">
+        <h2 className="min-w-0 text-[28px] leading-tight font-bold">{title}</h2>
+        <button onClick={onCompose} disabled={!hasAccounts} className="btn-primary flex items-center gap-1 rounded-lg px-3 min-h-11 text-sm font-semibold disabled:opacity-50 md:hidden">
+          <SquarePen className="h-4 w-4"/>Compose
+        </button>
+        <span className="hidden md:block rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
           {threads.length}
         </span>
       </div>
@@ -104,7 +109,7 @@ export function ThreadList({
                   {thread.snippet}
                 </p>
 
-                <div className="mt-2.5 flex items-center gap-2 text-xs text-muted">
+                <div className="mt-2.5 flex max-sm:flex-wrap items-center gap-2 text-xs text-muted">
                   {thread.priorityTier === 'P1' && (
                     <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-medium text-panel">
                       Important
@@ -115,7 +120,7 @@ export function ThreadList({
                       {cat.label}
                     </span>
                   )}
-                  <span className="min-w-0 break-all font-semibold text-[var(--accent)]" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
+                  <span className="min-w-0 max-sm:basis-[85%] break-all font-semibold text-[var(--accent)]" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
                   {thread.hasAttachments && <Paperclip className="h-3.5 w-3.5" />}
                   {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 
@@ -128,20 +133,21 @@ export function ThreadList({
                         onQuickAction(thread.id, thread.isStarred ? 'unstar' : 'star')
                       }
                       title={thread.isStarred ? 'Unstar' : 'Star'}
-                      className="icon-button"
+                      className="icon-button max-sm:min-h-11 max-sm:gap-1 max-sm:border-[var(--control)] max-sm:bg-panel max-sm:text-sm max-sm:font-semibold max-sm:text-[var(--accent)]"
                     >
                       <Star
                         className={`h-4 w-4 ${
                           thread.isStarred ? 'fill-ink text-ink' : 'text-muted'
                         }`}
                       />
+                      <span className="sm:hidden">{thread.isStarred ? 'Unstar' : 'Star'}</span>
                     </button>
                     <button
                       onClick={() => onQuickAction(thread.id, 'archive')}
                       title="Archive"
-                      className="icon-button"
+                      className="icon-button max-sm:min-h-11 max-sm:gap-1 max-sm:border-[var(--control)] max-sm:bg-panel max-sm:text-sm max-sm:font-semibold max-sm:text-[var(--accent)]"
                     >
-                      <Archive className="h-4 w-4" />
+                      <Archive className="h-4 w-4" /><span className="sm:hidden">Archive</span>
                     </button>
                   </div>
                 </div>

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
+  Bell, BriefcaseBusiness, Inbox, Star, Layers,
   Check,
   Circle,
   Lock,
@@ -715,19 +715,20 @@ export function CommandCenter() {
           aria-label="Toggle navigation"
           aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen((v) => !v)}
-          className="icon-button md:hidden"
+          className="icon-button flex-col gap-0.5 px-1.5 py-1 text-[11px] font-semibold md:hidden"
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          <span className="sm:hidden">Menu</span>
         </button>}
         actions={<>
           <button
             onClick={() => void handleSync()}
             disabled={syncing}
             title={syncMessage} aria-label="Refresh"
-            className="btn-primary flex items-center gap-1 rounded-lg p-2 text-xs font-semibold disabled:opacity-40"
+            className="btn-primary flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 rounded-lg p-1.5 sm:p-2 text-[11px] sm:text-xs font-semibold disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <span>Refresh</span>
           </button>
           <button
             onClick={() => setActiveView('reminders')}
@@ -936,25 +937,27 @@ export function CommandCenter() {
                 threads={visibleThreads}
                 selectedThreadId={selectedThreadId}
                 title={VIEW_TITLES[activeView]}
-                toolbar={<div className="space-y-2 border-b border-line p-3">
-                  <div className="rounded-xl border border-line bg-canvas px-3 py-2">
+                onCompose={()=>{setComposeInitial(undefined);setComposeOpen(true);}}
+                toolbar={<div className="space-y-2.5 border-b border-line p-3 max-sm:pt-0">
+                  <div className="relative rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] pl-10 pr-3 py-2.5">
+                    <Layers className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--accent)]"/>
                     <select aria-label="Switch mailbox" value={selectedAccountId}
                       onChange={e=>{setSelectedAccountId(e.target.value);setSelectedThreadId(null);}}
-                      className="w-full min-w-0 bg-canvas text-sm font-semibold text-[var(--accent)]">
+                      className="w-full min-w-0 bg-transparent text-sm font-semibold text-[var(--accent)] [&>option]:bg-panel">
                       <option value="">All accounts · {accounts.length}</option>
                       {accounts.map(a=><option key={a.id} value={a.id}>{a.email}</option>)}
                     </select>
                     <p className="text-xs text-muted" role="status">{syncLabel}</p>
                   </div>
-                  <div className="flex gap-2 sm:hidden">
+                  <div className="relative sm:hidden">
+                    <Search className="absolute left-3 top-3 h-5 w-5 text-muted"/>
                     <input type="search" aria-label="Search mail" placeholder="Search sender, subject or text"
                       value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-sm"/>
-                    <button className="btn-primary rounded-lg px-3 text-sm font-semibold" onClick={()=>{setComposeInitial(undefined);setComposeOpen(true);}}>Compose</button>
+                      className="min-h-11 w-full rounded-xl border border-[var(--control)] bg-canvas pl-10 pr-2 text-base"/>
                   </div>
                   <div className="flex gap-2">{(['All','Unread','Files'] as const).map(f=>
                     <button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);setSelectedThreadId(null);}}
-                      className={'min-h-10 flex-1 rounded-full border text-sm font-medium '+(filter===f?'btn-primary border-transparent':'border-[var(--control)] text-ink')}>{f}</button>
+                      className={'min-h-11 flex-1 rounded-full border text-sm font-medium '+(filter===f?'btn-primary border-transparent':'border-[var(--control)] text-ink')}>{f}</button>
                   )}</div>
                 </div>}
                 hasAccounts={accounts.length > 0}
@@ -1007,6 +1010,20 @@ export function CommandCenter() {
         )}
       </div>
 
+      {loaded && accounts.length > 0 && !selectedThread && !mobileMenuOpen && (
+        <nav aria-label="Mailbox shortcuts" className="flex shrink-0 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
+          {([
+            ['unified','Inbox',Inbox], ['priority','Important',Star],
+            ['applications','Tracker',BriefcaseBusiness], ['reminders','Reminders',Bell]
+          ] as const).map(([view,label,Icon])=>(
+            <button key={view} aria-current={activeView===view?'page':undefined}
+              onClick={()=>{setActiveView(view);setSelectedThreadId(null);setSearchQuery('');setFilter('All');}}
+              className={'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold '+(activeView===view?'bg-[var(--accent-soft)] text-[var(--accent)]':'text-muted')}>
+              <Icon className="h-5 w-5"/>{label}
+            </button>
+          ))}
+        </nav>
+      )}
       <ComposeModal
         open={composeOpen}
         accounts={accounts}
