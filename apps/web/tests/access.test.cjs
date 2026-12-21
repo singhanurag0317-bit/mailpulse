@@ -77,3 +77,22 @@ test('FCM device verification uses validation only and rejects provider errors',
   status = 200;
   assert.equal(await validateAndroidRegistration('synthetic-device'),true);
 });
+
+test('push readiness handles pasted multiline JSON and fails closed on a mismatched project', t => {
+  const {pushConfigurationStatus} = require('../.test-build/push.js');
+  const old = process.env;
+  t.after(() => { process.env = old; });
+  const pem = require('node:crypto').generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
+  const raw = JSON.stringify({project_id:'fake',client_email:'test@example.invalid',private_key:pem});
+  process.env = {...old,FCM_PROJECT_ID:'fake'};
+  for (const value of [raw,JSON.stringify(raw),raw.replaceAll('\\n','\n'),raw.replaceAll('\\n','\\\\n')]) {
+    process.env.FCM_SERVICE_ACCOUNT_JSON=value;
+    assert.equal(pushConfigurationStatus(),'ready');
+  }
+  process.env.FCM_PROJECT_ID='other';
+  assert.equal(pushConfigurationStatus(),'project-mismatch');
+  process.env.FCM_SERVICE_ACCOUNT_JSON='{}';
+  assert.equal(pushConfigurationStatus(),'wrong-file');
+  process.env.FCM_SERVICE_ACCOUNT_JSON='{';
+  assert.equal(pushConfigurationStatus(),'invalid-json');
+});

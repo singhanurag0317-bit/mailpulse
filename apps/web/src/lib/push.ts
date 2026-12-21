@@ -73,15 +73,41 @@ export async function sendReminderPushNotification(): Promise<{ sent: number; sk
   });
 }
 
-function firebaseConfig() {
-  const projectId = process.env.FCM_PROJECT_ID?.trim();
-  if (!projectId || !process.env.FCM_SERVICE_ACCOUNT_JSON) return null;
+function readFirebaseConfig() {
+  const projectId = process.env.FCM_PROJECT_ID?.trim().replace(/^["']|["']$/g, '').trim();
+  const raw = process.env.FCM_SERVICE_ACCOUNT_JSON?.trim();
+  if (!projectId || !raw) return 'missing';
+  // A pasted JSON string can be wrapped in quotes or contain literal PEM newlines.
+  let sa: ServiceAccount;
   try {
-    const sa: ServiceAccount = JSON.parse(process.env.FCM_SERVICE_ACCOUNT_JSON);
-    if (sa.project_id !== projectId || !sa.client_email || !sa.private_key) return null;
-    if (crypto.createPrivateKey(sa.private_key).asymmetricKeyType !== 'rsa') return null;
+    const value = raw.replace(/^['`]|['`]$/g, '');
+    let parsed;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      const normalized = value.replace(/"private_key"\s*:\s*"([^"]*)"/g, (_, key: string) =>
+        '"private_key":"' + key.replace(/\r?\n/g, '\\n') + '"');
+      parsed = JSON.parse(normalized);
+    }
+    sa = typeof parsed === 'string' ? JSON.parse(parsed) : parsed;
+  } catch { return 'invalid-json'; }
+  if (!sa?.client_email || typeof sa.private_key !== 'string' || !sa.project_id) return 'wrong-file';
+  if (sa.project_id !== projectId) return 'project-mismatch';
+  try {
+    sa.private_key = sa.private_key.replace(/\\n/g, '\n');
+    if (crypto.createPrivateKey(sa.private_key).asymmetricKeyType !== 'rsa') return 'invalid-key';
     return {projectId, sa};
-  } catch { return null; }
+  } catch { return 'invalid-key'; }
+}
+
+function firebaseConfig() {
+  const result = readFirebaseConfig();
+  return typeof result === 'string' ? null : result;
+}
+
+export function pushConfigurationStatus() {
+  const result = readFirebaseConfig();
+  return typeof result === 'string' ? result : 'ready';
 }
 
 export function pushConfigured() {
