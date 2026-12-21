@@ -49,13 +49,35 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
+function compact(value: string, limit: number) {
+  const text = value.slice(0, 2048)
+    .replace(/&(#\d{1,7}|#x[\da-f]{1,6}|amp|quot|lt|gt|apos|nbsp);/gi, (entity, code: string) => {
+      const named: Record<string,string> = {amp:'&', quot:'"', lt:'<', gt:'>', apos:"'", nbsp:' '};
+      if (!code.startsWith('#')) return named[code.toLowerCase()] ?? entity;
+      const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2),16) : Number(code.slice(1));
+      return n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '' : String.fromCodePoint(n);
+    })
+    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  if (text.length <= limit) return text;
+  return text.slice(0, limit - 1).replace(/[\ud800-\udbff]$/, '').trimEnd() + '…';
+}
+
+export function mailPreview(sender: string, mailbox: string, subject: string, snippet: string) {
+  const title = [compact(sender, 55) || 'New email', compact(mailbox, 40)].filter(Boolean).join(' · ');
+  const body = [compact(subject, 65) || '(No subject)', compact(snippet, 110)].filter(Boolean).join('\n');
+  return { title, body };
+}
+
 export async function sendNewMailNotification(opts: {
   threadId: string;
   receivedAt: string;
+  title: string;
+  body: string;
 }): Promise<{ sent: number; skipped?: boolean }> {
   return sendDevicePush({
-    title: 'MailPulse · New email',
-    body: 'Open MailPulse to read your new message.',
+    title: opts.title,
+    body: opts.body,
     data: { threadId: opts.threadId, kind: 'mail' },
     receivedAt: opts.receivedAt,
     highPriority: true,
