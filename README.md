@@ -1,6 +1,14 @@
-# MailPulse — Free Unified Gmail Command Center
+# MailPulse
 
-MailPulse is a single-owner, multi-account Gmail command center designed for students and professionals. It combines an explainable rule-based priority engine, hiring-email signals, an application review dashboard and calendar/deadline suggestions in a Next.js web client. The repository also includes an Expo Android client (device integration is not yet verified). Designed to run on free-tier services, subject to provider limits.
+Track job applications across multiple Gmail accounts. MailPulse highlights the words behind each hiring signal and asks you to confirm a status before it changes.
+
+**[Try the sample inbox](https://mailpulse-omega.vercel.app/demo)** · [Scoring rules and tests](packages/shared) · [Local setup](#try-the-sample-inbox-no-account-needed)
+
+Open **Next steps** and compare an application receipt with a delivery failure. Both can contain the same application text. MailPulse gives the bounce priority so a failed delivery doesn’t count as a submission. The demo uses fictional messages and requires no Google account.
+
+![Next steps for sample hiring emails](docs/next-steps.webp)
+
+**Stack** · TypeScript, Next.js, Gmail API and Supabase Postgres. Each installation supports one owner with multiple inboxes. The Expo Android client still needs device verification.
 
 ## Monorepo Structure
 
@@ -52,7 +60,6 @@ Follow [SETUP_FREE_CLOUD.md](./SETUP_FREE_CLOUD.md) to wire up:
 
 Open `/demo` → **Next steps** to compare an application receipt, assessment, interview and bounced email. Each card quotes its matching phrase. The inbox reading pane uses the same shared rules on the thread subject and snippet. A delivery failure takes priority over a quoted application. These English phrase matches can miss updates or misread quoted mail. Review the actual message before acting. No automatic status changes, new permissions or external model calls.
 
-![Next steps for sample hiring emails](docs/next-steps.webp)
 
 ## Application tracker and deadlines
 
