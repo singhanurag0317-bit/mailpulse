@@ -16,6 +16,11 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  // Public Search Console proof scoped to the owner's production deployment.
+  verification: process.env.VERCEL_ENV === 'production' &&
+    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') === 'https://mailpulse-omega.vercel.app'
+    ? { google: 'cG9AQUznjiUFNaWFAMVGpgYB9MvbQj1-8R3l6-4wxWE' }
+    : undefined,
   title: 'MailPulse — Unified Email Inbox',
   description:
     'Simple, free unified Gmail dashboard for important mail, jobs, interviews, and work.',
