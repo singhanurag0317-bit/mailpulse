@@ -52,13 +52,13 @@ export function ApplicationsPanel({c, candidate, clear, followUp}: Props) {
     try { await removeApplication(row); setItems(prev=>prev.filter(r=>r.id!==row.id)); close(); }
     catch(e){Alert.alert('Could not remove', message(e));} finally {setBusy(false);}
   }
-  const input = {borderWidth:1,borderColor:c.control,borderRadius:10,color:c.ink,padding:12,fontSize:16,minHeight:46};
-  const title = {color:c.ink,fontSize:26,fontWeight:'700' as const};
+  const input = {borderWidth:1,borderColor:c.control,borderRadius:13,color:c.ink,padding:12,fontSize:16,minHeight:46};
+  const title = {color:c.ink,fontSize:30,letterSpacing:-0.8,fontWeight:'700' as const};
   const meta = {color:c.muted,fontSize:14,lineHeight:21};
   const rowStyle = {flexDirection:'row' as const,flexWrap:'wrap' as const,gap:8,alignItems:'center' as const};
   const button = (label:string, press:()=>void, active=false) =>
     <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={press}
-      style={{borderRadius:10,borderWidth:1,borderColor:active?c.accent:c.control,backgroundColor:active?c.accent:c.panel,paddingHorizontal:13,minHeight:44,justifyContent:'center'}}>
+      style={{borderRadius:13,borderWidth:1,borderColor:active?c.accent:c.control,backgroundColor:active?c.accent:c.panel,paddingHorizontal:13,minHeight:44,justifyContent:'center'}}>
       <Text style={{fontWeight:'600',fontSize:14,color:active?c.accentText:c.accent}}>{label}</Text>
     </Pressable>;
   const duplicate = candidate && items.find(r=>r.sourceThreadId===candidate.sourceId);
@@ -72,7 +72,7 @@ export function ApplicationsPanel({c, candidate, clear, followUp}: Props) {
     {busy && <Text style={meta}>Updating tracker…</Text>}
     {!!error && <View><Text style={{color:c.danger}}>{error}</Text>{button('Retry',()=>setReload(n=>n+1))}</View>}
     {form ? <>
-      {candidate && <View style={{backgroundColor:c.accentSoft,padding:14,borderRadius:12,gap:6}}>
+      {candidate && <View style={{backgroundColor:c.accentSoft,padding:14,borderRadius:16,gap:6}}>
         <Text style={{color:c.ink,fontWeight:'600'}}>{candidate.subject}</Text>
         <Text style={meta}>{candidate.evidence}</Text>
         <Text style={{color:c.ink}}>{candidate.suggestedStatus ? 'Suggested status · '+candidate.suggestedStatus : 'Check the email before selecting a status.'}</Text>
