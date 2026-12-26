@@ -84,6 +84,15 @@ export async function sendNewMailNotification(opts: {
   });
 }
 
+export async function sendReconnectNotification() {
+  return sendDevicePush({
+    title: 'MailPulse needs Gmail access',
+    body: 'Sync paused for a mailbox. Reconnect it in MailPulse on the web.',
+    data: { kind: 'reconnect' },
+    highPriority: true,
+  });
+}
+
 export async function sendReminderPushNotification(): Promise<{ sent: number; skipped?: boolean }> {
   // Notification surfaces can be visible on a lock screen; do not transmit
   // the reminder title, email, account, or any message contents.

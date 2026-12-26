@@ -16,7 +16,7 @@ import {
   refreshAccessToken,
 } from './gmail';
 import { boundedRefreshIds, eligibleForPush, GmailReadError, shouldCacheThread } from './gmail-sync';
-import { mailPreview, sendNewMailNotification } from './push';
+import { mailPreview, sendNewMailNotification, sendReconnectNotification } from './push';
 import { getSupabaseAdmin } from './supabase';
 
 import { settleSyncBatch, SyncAccountResult } from './sync-results';
@@ -54,11 +54,13 @@ export async function syncAllGmailAccounts({
   const supabase = getSupabaseAdmin();
 
   const query = supabase.from('email_accounts').select('*');
-  const { data: accounts, error: accErr } = await (mailbox ? query.eq('email', mailbox) : query);
+  const [{ data: accounts, error: accErr }, { data: ruleRows, error: rulesErr }] = await Promise.all([
+    mailbox ? query.eq('email', mailbox) : query,
+    supabase.from('priority_rules').select('*'),
+  ]);
   if (accErr) throw accErr;
   if (!accounts?.length) return [];
 
-  const { data: ruleRows, error: rulesErr } = await supabase.from('priority_rules').select('*');
   if (rulesErr) throw new Error('Could not load priority rules');
   const rules: PriorityRule[] = ruleRows
     ? ruleRows.map((r) => ({
@@ -75,7 +77,8 @@ export async function syncAllGmailAccounts({
 
   const results: SyncAccountResult[] = [];
 
-  for (const account of accounts) {
+  let reconnectNeeded = false;
+  const syncOne = async (account: (typeof accounts)[number]): Promise<SyncAccountResult> => {
     let synced = 0;
     let newThreads = 0;
     let notified = 0;
@@ -89,15 +92,13 @@ export async function syncAllGmailAccounts({
       // acquiring a lease, without changing cursors or extending sync timestamps.
       const age = Date.now() - Date.parse(account.last_synced_at || '');
       if (backup && !fullRefresh && account.sync_status === 'ok' && age >= 0 && age < 120_000) {
-        results.push({ accountId: account.id, email: account.email, synced, newThreads,
-          notified, failedThreads, alreadyCurrent: true });
-        continue;
+        return { accountId: account.id, email: account.email, synced, newThreads,
+          notified, failedThreads, alreadyCurrent: true };
       }
       // Compare-and-swap on the existing version column; stale leases are
       // recoverable after 15 minutes. No database migration is required.
       if (account.sync_status === 'syncing' && Date.now() - Date.parse(account.updated_at) < 15 * 60_000) {
-        results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account sync already in progress.' });
-        continue;
+        return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account sync already in progress.' };
       }
       const { data: lease, error: statusError } = await supabase
         .from('email_accounts')
@@ -107,8 +108,7 @@ export async function syncAllGmailAccounts({
         .select('updated_at').maybeSingle();
       if (statusError) throw new Error('Could not mark account as syncing');
       if (!lease) {
-        results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account changed; refresh to retry.' });
-        continue;
+        return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: 'Account changed; refresh to retry.' };
       }
       leaseVersion = lease.updated_at;
 
@@ -348,7 +348,7 @@ export async function syncAllGmailAccounts({
         .eq('id', account.id).eq('updated_at', leaseVersion).select('id').maybeSingle();
 
       if (finishError || !finished) throw new Error('Could not record completed sync');
-      results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) });
+      return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) };
     } catch (err) {
       // Provider errors can include private email or credential data; expose only a bounded generic message.
       const msg = failedThreads > 0
@@ -358,13 +358,37 @@ export async function syncAllGmailAccounts({
           : err instanceof GmailReadError
             ? threadFailureReason(err) + '. Check Gmail access or try again later.'
             : 'Account sync failed. Check connection and retry.';
-      if (leaseVersion) await supabase
-        .from('email_accounts')
-        .update({ sync_status: 'error', sync_error: msg })
-        .eq('id', account.id).eq('updated_at', leaseVersion);
-      results.push({ accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: msg });
+      if (leaseVersion) {
+        const { data: recorded } = await supabase.from('email_accounts')
+          .update({ sync_status: 'error', sync_error: msg })
+          .eq('id', account.id).eq('updated_at', leaseVersion).select('id').maybeSingle();
+        // Alert only on transition, and only while this worker still owns the account.
+        if (recorded && err instanceof GmailTokenError && err.reconnect && account.sync_error !== msg)
+          reconnectNeeded = true;
+      }
+      return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: msg };
     }
-  }
+  };
 
+  // Keep caller order and bound concurrency even for large imports.
+  const width = incrementalOnly && !fullRefresh ? 4 : 2;
+  for (let i = 0; i < accounts.length; i += width) {
+    results.push(...await Promise.all(accounts.slice(i, i + width).map(syncOne)));
+  }
+  if (reconnectNeeded) await sendReconnectNotification().catch(() => undefined);
   return results;
+}
+
+export async function syncGmailEvent(mailbox: string, pause = (ms: number) =>
+  new Promise<void>(resolve => setTimeout(resolve, ms))) {
+  // A push can race a minute check that has already read Gmail history.
+  // Re-read the latest cursor after short contention, never steal a lease.
+  for (const delay of [0, 300, 700, 1500, 2500]) {
+    if (delay) await pause(delay);
+    const [result] = await syncAllGmailAccounts({ mailbox, incrementalOnly: true });
+    if (!result?.error) return true;
+    if (result.error !== 'Account sync already in progress.' &&
+        result.error !== 'Account changed; refresh to retry.') return false;
+  }
+  return false;
 }
