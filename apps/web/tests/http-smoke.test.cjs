@@ -203,3 +203,18 @@ test('missing or invalid Firebase settings cannot report device registration suc
     assert.equal((await result.json()).ok,false);
   });
 });
+
+test('OAuth information pages are readable before unlock and link back to the privacy policy', async () => {
+  await withServer(31312, { MAILPULSE_ACCESS_KEY: key }, async request => {
+    for (const [path, heading] of [['/about','One inbox for your Gmail accounts'], ['/privacy','Privacy policy'], ['/terms','Terms of service']]) {
+      const response = await request(path);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.ok(html.includes(heading));
+      assert.match(html, /href="\/privacy"/);
+      assert.match(html, /href="\/terms"/);
+      assert.ok(!html.includes(key));
+    }
+    assert.equal((await request('/api/threads')).status, 401);
+  });
+});
