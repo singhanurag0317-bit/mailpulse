@@ -26,7 +26,9 @@ jobs:
           set -euo pipefail
           result="$(mktemp)"
           trap 'rm -f "$result"' EXIT
-          # During first rollout, production may still be serving the old route.
+          backup=0
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then backup=1; fi
+          # Retry contention and temporary provider failures without hiding persistent failures.
           for attempt in 1 2 3 4 5 6; do
             token="$(curl --fail --silent --show-error --get \
               --header "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
@@ -34,11 +36,16 @@ jobs:
               "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -er '.value')"
             echo "::add-mask::$token"
             status="$(curl --silent --show-error --max-time 180 --request POST \
-              --header "Authorization: Bearer $token" \
+              --header "Authorization: Bearer $token" --header "x-mailpulse-backup: $backup" \
               --output "$result" --write-out '%{http_code}' "$SYNC_URL")"
             unset token
             if [[ "$status" == 401 && "$GITHUB_EVENT_NAME" == push && "$attempt" != 6 ]]; then
               sleep 30
+              continue
+            fi
+            if [[ "$status" =~ ^(207|429|5[0-9][0-9])$ && "$attempt" -lt 3 ]]; then
+              echo "Temporary or partial sync (HTTP $status). Retrying."
+              sleep 25
               continue
             fi
             break
@@ -49,4 +56,8 @@ jobs:
             exit 1
           fi
           jq -e '.ok == true and (.accountsChecked | type == "number") and .accountsChecked > 0 and .failedAccounts == 0 and .failedThreads == 0 and (.synced | type == "number") and (.newThreads | type == "number")' "$result" >/dev/null
-          echo "Background sync completed successfully."
+          if jq -e '.alreadyCurrent == .accountsChecked' "$result" >/dev/null; then
+            echo "All mailboxes are current. Backup not needed."
+          else
+            echo "Background sync completed successfully."
+          fi

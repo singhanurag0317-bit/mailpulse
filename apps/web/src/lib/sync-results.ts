@@ -5,6 +5,7 @@ export interface SyncAccountResult {
   newThreads?: number;
   notified: number;
   failedThreads: number;
+  alreadyCurrent?: boolean;
   error?: string;
 }
 

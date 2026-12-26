@@ -119,6 +119,7 @@ export default function App() {
   const [loadedKey, setLoadedKey] = useState('');
   const queryKey = JSON.stringify([activeView, selectedAccountId, searchQuery, filter]);
 
+  const [checkingAccess, setCheckingAccess] = useState(true);
   const [connected, setConnected] = useState(false);
   const [needsKey, setNeedsKey] = useState(false);
   const [accessKeyInput, setAccessKeyInput] = useState('');
@@ -215,7 +216,12 @@ export default function App() {
     return data.connected;
   }, []);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
+  const checkAccess = useCallback(async () => {
+    setCheckingAccess(true);
+    try { await loadAll(); }
+    finally { setCheckingAccess(false); }
+  }, [loadAll]);
+  useEffect(() => { void checkAccess(); }, [checkAccess]);
 
   const readPage = useCallback(async (index: number) => {
     if (!connected || activeView === 'reminders' || activeView === 'applications') return;
@@ -694,22 +700,27 @@ export default function App() {
             <Text style={styles.toolText}>{darkMode ? 'Light' : 'Dark'}</Text>
           </Pressable>
         </View>
-        {offline && <Text style={{padding:8, color:c.danger}}>Connection lost. Refresh to retry.</Text>}
+        {offline && connected && <Text style={{padding:8, color:c.danger}}>Connection lost. Refresh to retry.</Text>}
 
         {/* Main Content */}
-        {!connected ? (
+        {checkingAccess ? (
+          <View style={styles.emptyWrap}>
+            <ActivityIndicator color={c.accent} size="large" />
+            <Text accessibilityLiveRegion="polite" style={[styles.emptyDesc,{marginTop:12}]}>Opening MailPulse…</Text>
+          </View>
+        ) : !connected ? (
           <View style={styles.emptyWrap}>
             <View style={styles.emptyCard}>
               <View style={[styles.rowCenter, { gap: 8, marginBottom: 4 }]}>
                 <Icon name="lock" size={18} color={c.ink} />
                 <Text style={styles.emptyTitle}>
-                  {needsKey ? 'Unlock MailPulse' : 'Connect your Gmail accounts'}
+                  {needsKey ? 'Unlock MailPulse' : 'Unable to reach MailPulse'}
                 </Text>
               </View>
               <Text style={styles.emptyDesc}>
                 {needsKey
                   ? 'Enter your MailPulse access key to open your Gmail accounts.'
-                  : 'Connect your real Gmail accounts on the web app first, then pull to refresh.'}
+                  : 'Check your internet connection and try again.'}
               </Text>
               {needsKey && (
                 <View style={{ marginTop: 14, gap: 10 }}>
@@ -731,7 +742,7 @@ export default function App() {
               {!needsKey && (
                 <Pressable
                   style={[styles.secondaryBtn, { marginTop: 14, alignSelf: 'flex-start' }]}
-                  onPress={() => void loadAll()}
+                  onPress={() => void checkAccess()}
                 >
                   <Text style={styles.secondaryBtnText}>Retry connection</Text>
                 </Pressable>

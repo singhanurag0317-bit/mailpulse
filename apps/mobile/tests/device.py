@@ -33,3 +33,28 @@ tap(items,'Dark')
 items=check('Light','Compose','Star','Archive')
 tap(items,'All accounts')
 check('first@example.org','second@example.org','Manage accounts')
+
+# Hold the first access check open, then return the same 401 as a locked workspace.
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
+started, release = Event(), Event()
+class Locked(BaseHTTPRequestHandler):
+    def do_GET(self):
+        started.set()
+        release.wait(14)
+        self.send_response(401)
+        self.end_headers()
+        self.wfile.write(b'{}')
+with ThreadingHTTPServer(('127.0.0.1',8778),Locked) as server:
+    Thread(target=server.serve_forever, daemon=True).start()
+    shell('am','force-stop','com.mailpulse.app')
+    subprocess.check_call(['adb','reverse','tcp:8777','tcp:8778'])
+    shell('am','start','-W','com.mailpulse.app/.MainActivity')
+    assert started.wait(15)
+    try:
+        opening=check('Opening MailPulse')
+        assert not any('Connect your Gmail' in l or 'Retry connection' in l for l,b in opening)
+    finally:
+        release.set()
+    check('Unlock MailPulse','Access key')
+    server.shutdown()

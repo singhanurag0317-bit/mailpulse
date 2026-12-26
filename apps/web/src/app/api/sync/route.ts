@@ -14,7 +14,9 @@ function isCronAuthorized(req: NextRequest): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  const cron = isCronAuthorized(req) || await verifyGitHubSyncAuthorization(req.headers.get('authorization'));
+  const secretCron = isCronAuthorized(req);
+  const github = !secretCron && await verifyGitHubSyncAuthorization(req.headers.get('authorization'));
+  const cron = secretCron || github;
   if (!cron && !verifyRequestAccess(req)) {
     return unauthorizedResponse();
   }
@@ -27,10 +29,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const results = await syncAllGmailAccounts({ fullRefresh: !cron && req.nextUrl.searchParams.get('automatic') !== '1' });
+    const results = await syncAllGmailAccounts({ backup: github && req.headers.get('x-mailpulse-backup') === '1', fullRefresh: !cron && req.nextUrl.searchParams.get('automatic') !== '1' });
     const summary = summarizeSync(results);
     const error = summary.accountsChecked === 0 ? 'No Gmail accounts connected.' : undefined;
-    return NextResponse.json({ ...summary, mode: 'live', ...(!cron ? { results } : {}), ...(error ? { error } : {}) }, { status: error ? 409 : summary.ok ? 200 : 207, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ ...summary, ...(github ? { alreadyCurrent: results.filter(r => r.alreadyCurrent).length } : {}), mode: 'live', ...(!cron ? { results } : {}), ...(error ? { error } : {}) }, { status: error ? 409 : summary.ok ? 200 : 207, headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return NextResponse.json(
       { error: 'Sync failed. Check connection and retry.' },
