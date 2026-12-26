@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
     if (error) throw error;
 
     // Trigger initial sync right away (non-fatal if timeout hits on cold start)
-    await syncAllGmailAccounts().catch(() => undefined);
+    await syncAllGmailAccounts({ mailbox: profile.email.toLowerCase() }).catch(() => undefined);
 
     const res = NextResponse.redirect(`${baseUrl}/?oauth=connected`);
     res.cookies.delete('mp_oauth_nonce');

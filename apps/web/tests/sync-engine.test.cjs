@@ -243,3 +243,53 @@ test('backup handles stale, missing, invalid and failed checkpoints and reports 
   fixture({account:{sync_status:'syncing',updated_at:new Date().toISOString()}});
   assert.match((await syncAllGmailAccounts({backup:true}))[0].error,/in progress/);
 });
+
+test('incremental checks overlap across mailboxes with a four-account cap and stable order', async () => {
+  const {rows}=fixture({delta:()=>({threadIds:[],checkpoint:'130',morePending:false})});
+  for(let i=1;i<6;i++) rows.email_accounts.push({...rows.email_accounts[0],id:'a'+i,email:i+'@example.invalid'});
+  let active=0, peak=0;
+  gmail.refreshAccessToken=async()=>{
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return 'synthetic';
+  };
+  const results=await syncAllGmailAccounts({incrementalOnly:true});
+  assert.equal(peak,4);
+  assert.deepEqual(results.map(r=>r.accountId),rows.email_accounts.map(a=>a.id));
+  assert.ok(results.every(r=>!r.error));
+});
+test('push waits for a concurrent check then reads the updated cursor once',async()=>{
+  const {syncGmailEvent}=require('../.test-build/sync-engine.js');
+  const {rows,calls}=fixture({account:{sync_status:'syncing',updated_at:new Date().toISOString()}});
+  const account=rows.email_accounts[0], delays=[];
+  assert.equal(await syncGmailEvent(account.email,async ms=>{
+    delays.push(ms);
+    account.sync_status='ok';
+    account.sync_history_id='110';
+  }),true);
+  assert.deepEqual(delays,[300]);
+  assert.deepEqual(calls,['history:110','thread:new']);
+});
+test('persistent contention requests redelivery without taking over a lease',async()=>{
+  const {syncGmailEvent}=require('../.test-build/sync-engine.js');
+  const {rows,calls}=fixture({account:{sync_status:'syncing',updated_at:new Date().toISOString()}});
+  const delays=[];
+  assert.equal(await syncGmailEvent(rows.email_accounts[0].email,async ms=>delays.push(ms)),false);
+  assert.deepEqual(delays,[300,700,1500,2500]);
+  assert.deepEqual(calls,[]);
+});
+test('revoked accounts trigger one generic warning per batch and no repeated minute alerts',async()=>{
+  const {rows}=fixture();
+  rows.email_accounts.push({...rows.email_accounts[0],id:'second',email:'second@example.invalid'});
+  let alerts=0;
+  push.sendReconnectNotification=async()=>{alerts++;throw Error('offline')};
+  gmail.refreshAccessToken=async()=>{throw new gmail.GmailTokenError(false)};
+  await syncAllGmailAccounts();
+  assert.equal(alerts,0);
+  gmail.refreshAccessToken=async()=>{throw new gmail.GmailTokenError(true)};
+  await syncAllGmailAccounts();
+  await syncAllGmailAccounts();
+  assert.equal(alerts,1);
+  assert.ok(rows.email_accounts.every(a=>a.sync_status==='error' && a.sync_history_id==='100'));
+});
