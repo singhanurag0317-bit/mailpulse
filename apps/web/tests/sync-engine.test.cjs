@@ -221,3 +221,25 @@ test('minute checks skip unchanged inboxes and process changed conversations onl
   assert.equal(r.synced,1);
   assert.deepEqual(next.calls,['history:100','thread:new']);
 });
+
+test('backup checks healthy account freshness without writes or duplicate Gmail calls',async()=>{
+  const last_synced_at = new Date(Date.now()-30000).toISOString();
+  const f=fixture({account:{last_synced_at}});
+  const before=JSON.stringify(f.rows);
+  const [result]=await syncAllGmailAccounts({backup:true});
+  assert.equal(result.alreadyCurrent,true);
+  assert.deepEqual(f.calls,[]);
+  assert.equal(JSON.stringify(f.rows),before);
+  await syncAllGmailAccounts();
+  assert.ok(f.calls.length);
+});
+test('backup handles stale, missing, invalid and failed checkpoints and reports busy accounts',async()=>{
+  for(const account of [{last_synced_at:new Date(Date.now()-121000).toISOString()},{},{last_synced_at:'bad'},{sync_status:'error',last_synced_at:new Date().toISOString()}]){
+    const f=fixture({account});
+    const [result]=await syncAllGmailAccounts({backup:true});
+    assert.ok(f.calls.length);
+    assert.equal(result.alreadyCurrent,undefined);
+  }
+  fixture({account:{sync_status:'syncing',updated_at:new Date().toISOString()}});
+  assert.match((await syncAllGmailAccounts({backup:true}))[0].error,/in progress/);
+});

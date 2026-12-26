@@ -49,8 +49,8 @@ function cleanMetadata<T>(input: T): T {
 }
 
 export async function syncAllGmailAccounts({
-  fullRefresh = false, incrementalOnly = false, mailbox,
-}: { fullRefresh?: boolean; incrementalOnly?: boolean; mailbox?: string } = {}): Promise<SyncAccountResult[]> {
+  fullRefresh = false, incrementalOnly = false, backup = false, mailbox,
+}: { fullRefresh?: boolean; incrementalOnly?: boolean; backup?: boolean; mailbox?: string } = {}): Promise<SyncAccountResult[]> {
   const supabase = getSupabaseAdmin();
 
   const query = supabase.from('email_accounts').select('*');
@@ -85,6 +85,14 @@ export async function syncAllGmailAccounts({
     let checkpoint: string | undefined;
     let morePending = false;
     try {
+      // The minute worker is authoritative. A backup checks freshness before
+      // acquiring a lease, without changing cursors or extending sync timestamps.
+      const age = Date.now() - Date.parse(account.last_synced_at || '');
+      if (backup && !fullRefresh && account.sync_status === 'ok' && age >= 0 && age < 120_000) {
+        results.push({ accountId: account.id, email: account.email, synced, newThreads,
+          notified, failedThreads, alreadyCurrent: true });
+        continue;
+      }
       // Compare-and-swap on the existing version column; stale leases are
       // recoverable after 15 minutes. No database migration is required.
       if (account.sync_status === 'syncing' && Date.now() - Date.parse(account.updated_at) < 15 * 60_000) {

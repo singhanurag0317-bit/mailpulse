@@ -163,14 +163,16 @@ export async function fetchDashboard(view: MailboxView): Promise<{
     return { connected: false, accounts: [], threads: [], reminders: [], rules: [] };
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const [accRes, thrRes, remRes, ruleRes] = await Promise.all([
-      fetch(`${API_BASE_URL}/api/accounts`, { headers: headers() }),
+      fetch(`${API_BASE_URL}/api/accounts`, { signal: controller.signal, headers: headers() }),
       fetch(`${API_BASE_URL}/api/threads?view=${encodeURIComponent(view)}`, {
-        headers: headers(),
+        signal: controller.signal, headers: headers(),
       }),
-      fetch(`${API_BASE_URL}/api/reminders`, { headers: headers() }),
-      fetch(`${API_BASE_URL}/api/rules`, { headers: headers() }),
+      fetch(`${API_BASE_URL}/api/reminders`, { signal: controller.signal, headers: headers() }),
+      fetch(`${API_BASE_URL}/api/rules`, { signal: controller.signal, headers: headers() }),
     ]);
 
     if (accRes.status === 401 || thrRes.status === 401) {
@@ -202,6 +204,8 @@ export async function fetchDashboard(view: MailboxView): Promise<{
     };
   } catch {
     return { connected: false, accounts: [], threads: [], reminders: [], rules: [] };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

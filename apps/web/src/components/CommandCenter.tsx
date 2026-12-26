@@ -669,6 +669,12 @@ export function CommandCenter() {
   const syncLabel = displayed.some(a => a.syncStatus === 'error') ? 'Sync needs attention'
     : syncing || displayed.some(a => a.syncStatus === 'syncing') ? 'Checking Gmail…'
     : Number.isFinite(checkedAt) ? 'Last sync · ' + new Date(checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Waiting for first sync';
+  if (!loaded && !locked) {
+    return <div className="flex h-dvh flex-col bg-canvas text-ink">
+      <WorkspaceHeader />
+      <div role="status" className="m-auto text-sm text-muted">Opening MailPulse…</div>
+    </div>;
+  }
   if (locked) {
     return (
       <div className="flex h-dvh flex-col bg-canvas">
