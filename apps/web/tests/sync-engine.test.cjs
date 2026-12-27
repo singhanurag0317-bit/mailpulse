@@ -317,3 +317,8 @@ test('plain mail links are clickable, markup stays inert',()=>{
   assert.match(html,/href="mailto:me@example.org"/);
   assert.doesNotMatch(html,/<script>/);
 });
+test('sender title tags outside the document head do not leak hidden preview text',()=>{
+  const html='<div>Visible</div><title><!--hidden content--></title>';
+  assert.equal(gmail.parseGmailMessage({id:'m',payload:{mimeType:'text/html',body:{data:Buffer.from(html).toString('base64url')}}}).bodyText,'Visible');
+  assert.doesNotMatch(readerDocument(html,''), /hidden content/);
+});
