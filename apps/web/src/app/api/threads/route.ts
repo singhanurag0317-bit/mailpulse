@@ -1,3 +1,4 @@
+import { previewText } from '@/lib/mail-reader';
 import { applicationCandidate, EmailThread, MailboxView } from '@mailpulse/shared';
 import { NextRequest, NextResponse } from 'next/server';
 import { unauthorizedResponse, verifyRequestAccess } from '@/lib/auth';
@@ -19,7 +20,7 @@ function mapRowToThread(row: Record<string, unknown>): EmailThread & { applicati
     gmailThreadId: String(row.gmail_thread_id),
     subject: String(row.subject || '(No subject)'),
     applicationCandidate: applicationCandidate(String(row.id), String(row.subject || ''), String(row.snippet || '')),
-    snippet: String(row.snippet || ''),
+    snippet: previewText(String(row.snippet || '')),
     fromName: String(row.from_name || ''),
     fromEmail: String(row.from_email || ''),
     to: (row.to_addresses as string[]) || [],

@@ -1,3 +1,4 @@
+import { previewText, readerDocument } from '@/lib/mail-reader';
 import { z } from 'zod';
 import { applicationCandidate } from '@mailpulse/shared';
 import { NextRequest, NextResponse } from 'next/server';
@@ -42,7 +43,10 @@ export async function GET(
     const refreshToken = decryptSecret(account.encrypted_refresh_token);
     const accessToken = await refreshAccessToken(refreshToken);
     const rawThread = await gmailGetThread(accessToken, row.gmail_thread_id, 'full');
-    const messages = (rawThread.messages || []).map(parseGmailMessage);
+    const messages = (rawThread.messages || []).map(raw => {
+      const { bodyHtml, ...message } = parseGmailMessage(raw);
+      return { ...message, readerHtml: readerDocument(bodyHtml, message.bodyText) };
+    });
 
     return NextResponse.json({
       mode: 'live',
@@ -55,7 +59,7 @@ export async function GET(
         gmailThreadId: row.gmail_thread_id,
         subject: row.subject,
         applicationCandidate: applicationCandidate(String(row.id), String(row.subject || ''), String(row.snippet || '')),
-        snippet: row.snippet,
+        snippet: previewText(String(row.snippet || '')),
         fromName: row.from_name,
         fromEmail: row.from_email,
         to: row.to_addresses || [],

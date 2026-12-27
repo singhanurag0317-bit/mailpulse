@@ -1,3 +1,4 @@
+import { htmlText, previewText } from './mail-reader';
 import { AttachmentMeta, ThreadMessage } from '@mailpulse/shared';
 import { collectHistory, gmailRead, type HistoryPage } from './gmail-sync';
 
@@ -190,12 +191,7 @@ export function parseGmailMessage(msg: GmailMessageRaw): ThreadMessage {
   walkParts(msg.payload as GmailPart, msg.id, acc);
 
   if (!acc.text && acc.html) {
-    acc.text = acc.html
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    acc.text = htmlText(acc.html);
   }
 
   return {
@@ -209,7 +205,7 @@ export function parseGmailMessage(msg: GmailMessageRaw): ThreadMessage {
     date: msg.internalDate
       ? new Date(Number(msg.internalDate)).toISOString()
       : new Date().toISOString(),
-    bodyText: acc.text || msg.snippet || '',
+    bodyText: acc.text || previewText(msg.snippet || ''),
     bodyHtml: acc.html || undefined,
     attachments: acc.attachments,
   };

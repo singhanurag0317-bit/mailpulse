@@ -293,3 +293,27 @@ test('revoked accounts trigger one generic warning per batch and no repeated min
   assert.equal(alerts,1);
   assert.ok(rows.email_accounts.every(a=>a.sync_status==='error' && a.sync_history_id==='100'));
 });
+
+const { readerDocument, previewText } = require('../.test-build/mail-reader.js');
+test('newsletter preheader padding is invisible for new and already cached messages', () => {
+  const padding = '&#8199; &#65279; &#847;'.repeat(80);
+  const html = '<p>Eligible!'+padding+'</p><p>Apply &amp; interview</p>';
+  const parsed = gmail.parseGmailMessage({id:'n',payload:{mimeType:'text/html',body:{data:Buffer.from(html).toString('base64url')}}});
+  assert.equal(parsed.bodyText, 'Eligible!\nApply & interview');
+  assert.equal(previewText('Eligible!'+padding+' &#65'), 'Eligible!');
+  assert.doesNotMatch(readerDocument(parsed.bodyHtml,parsed.bodyText), /&#8199;|\u034f|\ufeff|\u2007/);
+});
+test('newsletter buttons keep their URL and inline design without active sender content', () => {
+  const html = readerDocument('<table><tr><td><a style="background-color:#5141cd;padding:12px" href="https://example.org/apply?a=1&amp;b=2">Apply now</a></td></tr></table><script>bad()</script><img src="https://example.org/logo" onerror="bad()"><a href="javascript:bad()">x</a><form action="https://example.org"><input></form>', '');
+  assert.match(html,/href="https:\/\/example.org\/apply\?a=1&amp;b=2"/);
+  assert.match(html,/background-color:#5141cd/);
+  assert.match(html,/target="_blank" rel="noopener noreferrer"/);
+  assert.match(html,/img-src 'none'/);
+  assert.doesNotMatch(html,/bad\(|<script|onerror|<form|<input|javascript:/i);
+});
+test('plain mail links are clickable, markup stays inert',()=>{
+  const html = readerDocument(undefined,'<script>x</script> Visit https://example.org/apply. Email me@example.org');
+  assert.match(html,/href="https:\/\/example.org\/apply"/);
+  assert.match(html,/href="mailto:me@example.org"/);
+  assert.doesNotMatch(html,/<script>/);
+});

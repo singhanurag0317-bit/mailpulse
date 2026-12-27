@@ -13,10 +13,13 @@
   "dependencies": {
     "@mailpulse/shared": "*",
     "@supabase/supabase-js": "^2.49.1",
+    "@types/sanitize-html": "^2.16.2",
+    "entities": "^4.5.0",
     "lucide-react": "^0.475.0",
     "next": "^15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sanitize-html": "^2.19.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

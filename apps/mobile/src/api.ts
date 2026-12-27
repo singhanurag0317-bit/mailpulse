@@ -72,6 +72,7 @@ export interface MobileMessage {
   subject: string;
   date: string;
   bodyText: string;
+  readerHtml?: string;
   attachments: MobileAttachment[];
 }
 

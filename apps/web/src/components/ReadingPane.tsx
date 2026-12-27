@@ -1,5 +1,6 @@
 'use client';
 
+import { MessageBody } from './MessageBody';
 import { HiringHint } from './HiringHint';
 import { useState } from 'react';
 import {
@@ -304,9 +305,7 @@ export function ReadingPane({
                     </span>
                   </div>
 
-                  <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-ink">
-                    {msg.bodyText}
-                  </div>
+                  <MessageBody message={msg} />
 
                   {msg.attachments.length > 0 && (
                     <div className="mt-4 border-t border-line pt-3">
