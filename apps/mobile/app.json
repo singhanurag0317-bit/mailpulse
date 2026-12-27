@@ -3,29 +3,29 @@
     "name": "MailPulse",
     "slug": "mailpulse",
     "owner": "anurag151206s-team",
-    "version": "1.1.5",
+    "version": "1.2.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#fafafa",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f5f6fc",
     "splash": {
-      "backgroundColor": "#fafafa"
+      "backgroundColor": "#f5f6fc"
     },
     "android": {
       "package": "com.mailpulse.app",
       "adaptiveIcon": {
-        "backgroundColor": "#fafafa"
+        "backgroundColor": "#f5f6fc"
       },
       "permissions": [
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED"
       ],
-      "versionCode": 7
+      "versionCode": 8
     },
     "plugins": [
       [
         "expo-notifications",
         {
-          "color": "#1d4ed8"
+          "color": "#5141cd"
         }
       ],
       "expo-asset",

@@ -686,12 +686,13 @@ export default function App() {
               <Text style={styles.toolText}>Menu</Text>
             </Pressable>
           )}
-          <Text style={[styles.brand,{color:c.accent, flex:1, marginHorizontal:8}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
+          <View style={styles.logo}><Icon name="mail" size={19} color="#ffffff"/></View>
+          <Text style={[styles.brand,{flex:1, marginHorizontal:6}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
           {connected && (
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh Gmail" accessibilityState={{busy:syncing}}
-              style={[styles.toolButton,{backgroundColor:c.accent,borderColor:c.accent}]} disabled={syncing} onPress={() => void handleSync()}>
-              {syncing ? <ActivityIndicator size="small" color={c.accentText}/> : <Icon name="refresh-cw" size={20} color={c.accentText}/>}
-              <Text style={[styles.toolText,{color:c.accentText}]}>{syncing ? 'Syncing' : 'Refresh'}</Text>
+              style={styles.toolButton} disabled={syncing} onPress={() => void handleSync()}>
+              {syncing ? <ActivityIndicator size="small" color={c.accent}/> : <Icon name="refresh-cw" size={20} color={c.accent}/>}
+              <Text style={[styles.toolText,{color:c.accent}]}>{syncing ? 'Syncing' : 'Refresh'}</Text>
             </Pressable>
           )}
           <Pressable accessibilityRole="button" accessibilityLabel={darkMode ? 'Use light mode' : 'Use dark mode'}
@@ -897,29 +898,31 @@ export default function App() {
           </ScrollView>
         ) : (
           <View style={{ flex: 1 }}>
-            <View style={{padding:14,gap:10,backgroundColor:c.panel}}>
+            <View style={{paddingHorizontal:16,paddingTop:12,gap:10,backgroundColor:c.canvas}}>
               <View style={styles.rowBetween}>
                 <Text style={styles.viewTitle}>{VIEW_TITLES[activeView]}</Text>
                 <Pressable style={[styles.primaryBtn,styles.rowCenter,{gap:6}]} onPress={() => openCompose()} disabled={!accounts.length}>
                   <Icon name="edit" size={17} color={c.accentText}/><Text style={styles.primaryBtnText}>Compose</Text>
                 </Pressable>
               </View>
-              <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.accountBar}>
-                {selectedAccount ? <View style={[styles.accountDot,{backgroundColor:dot(selectedAccount.id)}]}/> : <Icon name="layers" size={19} color={c.accent}/>}
+              <Pressable accessibilityRole="button" accessibilityHint="Switch mailbox" onPress={() => setPicker(true)} style={styles.mailbox}>
+                <View pointerEvents="none" style={styles.orbit}/>
+                <View pointerEvents="none" style={[styles.orbit,{right:-72,top:-30}]}/>
+                <View style={styles.mailboxIcon}><Icon name={selectedAccount ? 'mail':'layers'} size={20} color="#ffffff"/></View>
                 <View style={{flex:1}}>
-                  <Text style={styles.address}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
-                  <Text style={styles.meta}>{syncLabel}</Text>
+                  <Text style={styles.mailboxTitle}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
+                  <Text style={styles.syncText}>{syncLabel}</Text>
                 </View>
-                <Icon name="chevron-down" size={21} color={c.accent}/>
+                <Icon name="chevron-down" size={21} color="#ffffff"/>
               </Pressable>
               <View style={styles.searchBar}>
                 <Icon name="search" size={18} color={c.muted}/>
                 <TextInput style={styles.searchInput} value={searchQuery} onChangeText={setSearchQuery} placeholder="Search sender, subject or text" placeholderTextColor={c.muted} maxLength={160}/>
                 {!!searchQuery && <Pressable accessibilityLabel="Clear search" onPress={()=>setSearchQuery('')}><Icon name="x-circle" size={22} color={c.ink}/></Pressable>}
               </View>
-              <View style={styles.chipRow}>
-                {['All','Unread','Files'].map(f => <Pressable key={f} accessibilityState={{selected:f===filter}} onPress={()=>setFilter(f)} style={[styles.chip,{flex:1},filter===f && styles.chipActive]}>
-                  <Text style={[styles.chipText,filter===f && styles.chipTextActive]}>{f}</Text>
+              <View style={styles.filters}>
+                {['All','Unread','Files'].map(f => <Pressable key={f} accessibilityState={{selected:f===filter}} onPress={()=>setFilter(f)} accessibilityRole="button" style={[styles.filter,filter===f && {borderBottomColor:c.accent}]}>
+                  <Text style={[styles.chipText,filter===f && {color:c.accent,fontWeight:'700'}]}>{f}</Text>
                 </Pressable>)}
               </View>
             </View>
@@ -952,40 +955,24 @@ export default function App() {
                   </View>
                 }
                 renderItem={({ item }) => (
-                  <Pressable style={[styles.threadRow,{borderLeftWidth:4,borderLeftColor:dot(item.accountId)}]} onPress={() => void openThread(item)}>
-                    <View style={styles.rowBetween}>
-                      <View style={[styles.rowCenter, { flex: 1, gap: 6 }]}>
-                        {item.isUnread && <View style={styles.unreadDot} />}
-                        <Text
-                          style={[
-                            styles.sender,
-                            item.isUnread && { color: c.ink, fontWeight: '600' },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {item.fromName || item.fromEmail}
+                  <Pressable style={({pressed})=>[styles.threadRow,pressed && {backgroundColor:c.accentSoft}]} onPress={() => void openThread(item)}>
+                    <View style={[styles.rowCenter,{gap:10}]}>
+                      <View style={[styles.avatar,{backgroundColor:dot(item.accountId)+'20'}]}>
+                        <Text style={{color:darkMode?c.ink:dot(item.accountId),fontSize:16,fontWeight:'700'}}>
+                          {Array.from((item.fromName || item.fromEmail || '?').trim())[0]?.toUpperCase()}
                         </Text>
+                        {item.isUnread && <View style={styles.unreadDot}/>}
                       </View>
-                      <Text style={styles.timeText}>
-                        {formatRelativeTime(item.lastMessageAt)}
-                      </Text>
+                      <View style={{flex:1}}>
+                        <View style={styles.rowCenter}>
+                          <Text numberOfLines={1} style={[styles.sender,item.isUnread && {fontWeight:'700'}]}>{item.fromName || item.fromEmail}</Text>
+                          <Text style={[styles.timeText,item.isUnread && {color:c.accent}]}>{formatRelativeTime(item.lastMessageAt).split(',')[0]}</Text>
+                        </View>
+                        <Text style={styles.recipient}>{item.accountEmail}</Text>
+                      </View>
                     </View>
-
-                    <Text
-                      style={[
-                        styles.cardSubject,
-                        item.isUnread && { fontWeight: '700' },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.subject}
-                    </Text>
-
-                    <Text style={styles.snippet} numberOfLines={1}>
-                      {item.snippet}
-                    </Text>
-
-                    <Text style={[styles.address,{fontSize:13,marginTop:7}]}>{item.accountEmail}</Text>
+                    <Text style={[styles.cardSubject,{marginTop:9},item.isUnread && {fontWeight:'700'}]} numberOfLines={2}>{item.subject}</Text>
+                    <Text style={styles.snippet} numberOfLines={1}>{item.snippet}</Text>
                     <View style={styles.threadFooter}>
                       <View style={[styles.rowCenter, { gap: 6, flexWrap: 'wrap', flexGrow: 1, flexShrink: 1 }]}>
                         {item.priorityTier === 'P1' && (
@@ -1006,13 +993,13 @@ export default function App() {
                       <View style={[styles.rowCenter, { gap: 8 }]}>
                         <Pressable accessibilityLabel={item.isStarred ? 'Unstar' : 'Star'}
                           accessibilityRole="button" accessibilityState={{selected:item.isStarred}}
-                          style={[styles.secondaryBtn,styles.rowCenter,{gap:5}, item.isStarred && {backgroundColor:c.accent,borderColor:c.accent}]}
+                          style={[styles.quickAction, item.isStarred && {backgroundColor:c.accent,borderColor:c.accent}]}
                           onPress={() => void handleAction(item.id, item.isStarred ? 'unstar' : 'star')}>
                           <Icon name="star" size={17} color={item.isStarred ? c.accentText : c.accent}/>
-                          <Text style={[styles.secondaryBtnText,item.isStarred && {color:c.accentText}]}>{item.isStarred ? 'Unstar' : 'Star'}</Text>
+                          <Text style={[styles.actionText,item.isStarred && {color:c.accentText}]}>{item.isStarred ? 'Unstar' : 'Star'}</Text>
                         </Pressable>
-                        <Pressable style={styles.secondaryBtn} onPress={() => void handleAction(item.id, item.isArchived ? 'unarchive' : 'archive')}>
-                          <Text style={styles.secondaryBtnText}>{item.isArchived ? 'Restore' : 'Archive'}</Text>
+                        <Pressable accessibilityRole="button" style={styles.quickAction} onPress={() => void handleAction(item.id, item.isArchived ? 'unarchive' : 'archive')}>
+                          <Icon name="archive" size={16} color={c.accent}/><Text style={styles.actionText}>{item.isArchived ? 'Restore' : 'Archive'}</Text>
                         </Pressable>
                       </View>
                     </View>
@@ -1029,8 +1016,8 @@ export default function App() {
             const active = id===activeView;
             const color = active ? c.accent : c.muted;
             return <Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:active}} onPress={()=>switchView(id)}
-              style={{flex:1,alignItems:'center',paddingVertical:10,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
-              <Icon name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:12,fontWeight:'600'}}>{tab.label}</Text>
+              style={{flex:1,alignItems:'center',paddingVertical:8,marginVertical:5,marginHorizontal:2,borderRadius:15,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
+              <Icon name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:11,fontWeight:'600'}}>{tab.label}</Text>
             </Pressable>;
           })}
         </View>}
@@ -1773,18 +1760,30 @@ function makeStyles(c: ThemeColors) {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
       backgroundColor: c.panel,
       borderBottomWidth: 1,
       borderBottomColor: c.line,
     },
-    brand: { color: c.ink, fontSize: 22, fontWeight: '700' },
-    toolText: {fontSize:12,fontWeight:'700',color:c.ink},
-    toolButton: {minWidth:50,minHeight:52,paddingVertical:5,paddingHorizontal:7,gap:3,alignItems:'center',justifyContent:'center',borderColor:c.control,borderWidth:1,borderRadius:12,backgroundColor:c.panel},
+    brand: { color: c.ink, fontSize: 21, letterSpacing:-0.7, fontWeight: '800' },
+    logo: {backgroundColor:'#5141cd',width:31,height:31,borderRadius:10,marginLeft:7,alignItems:'center',justifyContent:'center'},
+    mailbox: {flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#4838bc',borderRadius:18,padding:14,overflow:'hidden'},
+    orbit: {position:'absolute',width:190,height:190,borderRadius:95,borderColor:'#ffffff17',borderWidth:18,right:-52,top:-65},
+    mailboxIcon: {width:36,height:36,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:'#ffffff24'},
+    mailboxTitle: {fontSize:16,fontWeight:'700',color:'#ffffff'},
+    syncText: {fontSize:12,color:'#ebe9ff',marginTop:3},
+    filters: {flexDirection:'row',borderBottomWidth:1,borderBottomColor:c.line},
+    filter: {flex:1,minHeight:44,borderBottomWidth:3,borderBottomColor:'transparent',alignItems:'center',justifyContent:'center'},
+    avatar: {height:38,width:38,borderRadius:19,alignItems:'center',justifyContent:'center'},
+    recipient: {color:c.accent,fontSize:13,fontWeight:'600',marginTop:2},
+    quickAction: {flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,minHeight:44,paddingHorizontal:10,borderRadius:12,backgroundColor:c.accentSoft},
+    actionText: {color:c.accent,fontWeight:'600',fontSize:13},
+    toolText: {fontSize:11,fontWeight:'600',color:c.ink},
+    toolButton: {minWidth:44,minHeight:46,paddingVertical:5,paddingHorizontal:7,gap:3,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:c.elevated},
     address: {color:c.accent,fontSize:15,fontWeight:'700',flexShrink:1},
     accountBar: {flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius:12,backgroundColor:c.accentSoft,borderWidth:1,borderColor:c.accent},
-    searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:44,borderRadius:10,borderWidth:1,borderColor:c.control,backgroundColor:c.canvas},
+    searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:46,borderRadius:14,borderWidth:1,borderColor:c.line,backgroundColor:c.panel},
     searchInput: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 2 },
     listHeader: {
       flexDirection: 'row',
@@ -1802,7 +1801,7 @@ function makeStyles(c: ThemeColors) {
       justifyContent: 'space-between',
       marginBottom: 4,
     },
-    viewTitle: { flexShrink:1, color: c.ink, fontSize: 28, fontWeight: '700' },
+    viewTitle: { flexShrink:1, color: c.ink, fontSize: 32, letterSpacing:-1, fontWeight: '800' },
     metaCount: { color: c.muted, fontSize: 12 },
     filterPill: {
       marginLeft: 8,
@@ -1818,14 +1817,14 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.accent,
       paddingHorizontal: 12,
       paddingVertical: 7,
-      borderRadius: 7,
+      borderRadius: 12,
       minHeight: 44, justifyContent:'center',alignItems:'center',
     },
     primaryBtnFull: {
       backgroundColor: c.accent,
       paddingHorizontal: 14,
       paddingVertical: 10,
-      borderRadius: 8,
+      borderRadius: 12,
       alignItems: 'center',
       minHeight: 44, justifyContent:'center',
     },
@@ -1836,7 +1835,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.panel,
       paddingHorizontal: 10,
       paddingVertical: 6,
-      borderRadius: 7,
+      borderRadius: 12,
       alignSelf: 'flex-start',
       minHeight: 44, justifyContent:'center',alignItems:'center',
     },
@@ -1854,21 +1853,18 @@ function makeStyles(c: ThemeColors) {
     emptyDesc: { color: c.muted, fontSize: 13, lineHeight: 20, marginTop: 6 },
     emptyText: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 13 },
     listPad: { padding: 12, gap: 10 },
-    threadListPad: { paddingBottom: 24 },
+    threadListPad: { padding:12,gap:10,paddingBottom:24 },
     detailPad: { padding: 14, gap: 12, paddingBottom: 32 },
     card: {
       backgroundColor: c.panel,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 10,
+      borderRadius: 15,
       padding: 13,
     },
     threadRow: {
-      backgroundColor: c.panel,
-      borderBottomWidth: 1,
-      borderBottomColor: c.line,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      backgroundColor:c.panel, borderWidth:1, borderColor:c.line, borderRadius:18,
+      paddingHorizontal:14, paddingTop:14, paddingBottom:10,
     },
     threadFooter: {
       flexDirection: 'row', flexWrap:'wrap', gap:6,
@@ -1879,12 +1875,12 @@ function makeStyles(c: ThemeColors) {
     rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     rowBetweenTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
     rowCenter: { flexDirection: 'row', alignItems: 'center' },
-    unreadDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: c.accent },
-    sender: { color: c.muted, fontSize: 16, flex: 1 },
+    unreadDot: { position:'absolute',bottom:0,right:-1,width:12,height:12,borderRadius:6,borderWidth:2,borderColor:c.panel,backgroundColor:c.accent },
+    sender: { color: c.ink, fontWeight:'500', fontSize: 16, flex: 1 },
     timeText: { color: c.muted, fontSize: 12, marginLeft: 8 },
     impBadge: {
-      backgroundColor: c.ink,
-      color: c.panel,
+      backgroundColor: c.accentSoft,
+      color: c.accent,
       fontSize: 12,
       fontWeight: '600',
       paddingHorizontal: 6,
@@ -1904,7 +1900,7 @@ function makeStyles(c: ThemeColors) {
       overflow: 'hidden',
     },
     cardSubject: { color: c.ink, fontSize: 16, fontWeight: '500', marginTop: 4 },
-    snippet: { color: c.muted, fontSize: 14, marginTop: 2 },
+    snippet: { color: c.muted, fontSize: 14, lineHeight:20, marginTop: 3 },
     meta: { color: c.muted, fontSize: 13, marginTop: 2 },
     metaInline: { color: c.muted, fontSize: 11 },
     sectionLabel: { color: c.muted, fontSize: 15, fontWeight: '600' },
@@ -1921,7 +1917,7 @@ function makeStyles(c: ThemeColors) {
     },
     eventInner: {
       backgroundColor: c.elevated,
-      borderRadius: 8,
+      borderRadius: 12,
       padding: 10,
     },
     attSection: {
@@ -1937,7 +1933,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.elevated,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 7,
+      borderRadius: 12,
       paddingHorizontal: 10,
       paddingVertical: 8,
     },
@@ -1945,7 +1941,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.canvas,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 8,
+      borderRadius: 12,
       color: c.ink,
       paddingHorizontal: 12,
       paddingVertical: 10,
@@ -1991,7 +1987,7 @@ function makeStyles(c: ThemeColors) {
       gap: 12,
       paddingHorizontal: 12,
       paddingVertical: 10,
-      borderRadius: 8,
+      borderRadius: 12,
       marginVertical: 1,
       minHeight: 44,
     },

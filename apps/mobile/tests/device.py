@@ -24,6 +24,7 @@ def tap(items,name):
     x,y,w,h = next(b for l,b in items if name.lower() in l.lower())
     shell('input','tap',str((x+w)//2),str((y+h)//2))
 items=check('Inbox','Compose','Refresh','Dark','All accounts','first@example.org','Star','Archive','Unread','Files')
+assert any('Interview invitation' in label for label,_ in items), 'First inbox card must be readable'
 tap(items,'Files')
 items=check('Review file','second@example.org')
 assert not any('Interview invitation' in l for l,b in items)
