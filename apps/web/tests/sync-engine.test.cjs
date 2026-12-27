@@ -322,3 +322,11 @@ test('sender title tags outside the document head do not leak hidden preview tex
   assert.equal(gmail.parseGmailMessage({id:'m',payload:{mimeType:'text/html',body:{data:Buffer.from(html).toString('base64url')}}}).bodyText,'Visible');
   assert.doesNotMatch(readerDocument(html,''), /hidden content/);
 });
+test('private image mode keeps useful links and strips one-pixel trackers',()=>{
+  const html = readerDocument('<a href="https://example.org/jobs"><img width="24" src="https://example.org/icon" alt="Notifications, 9+ new notifications"></a><img src="https://example.org/track" width="1"><img alt="&lt;script&gt;bad&lt;/script&gt;" src="cid:no">','');
+  assert.match(html, /class="email-image"/);
+  assert.match(html, />Notifications<\/span><\/a>/);
+  assert.match(html, /img-src 'none'/);
+  assert.doesNotMatch(html,/example.org\/track|<script>|src="cid:/);
+  assert.match(html,/&lt;script&gt;/);
+});
