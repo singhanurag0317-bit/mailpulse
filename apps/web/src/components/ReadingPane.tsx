@@ -2,9 +2,9 @@
 
 import { MessageBody } from './MessageBody';
 import { HiringHint } from './HiringHint';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
-  Archive,
+  Archive, ChevronDown, MoreHorizontal,
   ArrowLeft,
   BellPlus,
   Calendar,
@@ -49,7 +49,7 @@ export function ReadingPane({
 }: ReadingPaneProps) {
   const [quickReply, setQuickReply] = useState('');
   const [sending, setSending] = useState(false);
-  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const menu = useRef<HTMLDetailsElement>(null);
 
   if (!thread) {
     return (
@@ -82,7 +82,7 @@ export function ReadingPane({
   const handleSnooze = (hours: number) => {
     const until = new Date(Date.now() + hours * 3600_000).toISOString();
     onAction(thread.id, { action: 'snooze', snoozedUntil: until });
-    setSnoozeOpen(false);
+
   };
 
   const handleQuickSend = async () => {
@@ -98,120 +98,61 @@ export function ReadingPane({
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-5 py-3">
-        {onBackMobile && (
-          <button
-            onClick={onBackMobile}
-            className="mr-1 rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink lg:hidden"
-            title="Back"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-        )}
-
-        <button
-          disabled={!thread.messages?.length}
-                onClick={() => onReply(thread, 'reply')}
-          className="inline-flex items-center gap-2 rounded-lg border border-line bg-elevated px-3.5 py-2 text-sm font-medium text-ink hover:opacity-85"
-        >
-          <Reply className="h-4 w-4" /> Reply
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-3 sm:px-5">
+        {onBackMobile && <button onClick={onBackMobile} className="rounded-lg p-2 text-ink hover:bg-elevated lg:hidden" aria-label="Back">
+          <ArrowLeft className="h-5 w-5" />
+        </button>}
+        <button disabled={!thread.messages?.length} onClick={()=>onReply(thread,'reply')}
+          className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+          <Reply size={16}/> Reply
         </button>
-        <button
-          disabled={!thread.messages?.length}
-                onClick={() => onReply(thread, 'forward')}
-          className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3.5 py-2 text-sm text-muted hover:bg-elevated hover:text-ink"
-        >
-          <Forward className="h-4 w-4" /> Forward
+        <button disabled={!thread.messages?.length} onClick={()=>onReply(thread,'forward')}
+          className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-elevated">
+          <Forward size={16}/> Forward
         </button>
-
-        <div className="mx-1 h-5 w-px bg-line" />
-
-        <button
-          onClick={() =>
-            onAction(thread.id, { action: thread.isArchived ? 'unarchive' : 'archive' })
-          }
-          title="Archive"
-          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-        >
-          <Archive className="h-[18px] w-[18px]" />
+        <button onClick={()=>onAction(thread.id,{action:thread.isStarred?'unstar':'star'})}
+          title={thread.isStarred?'Unstar':'Star'} aria-pressed={thread.isStarred}
+          className="ml-auto hidden rounded-lg p-2 text-accent hover:bg-elevated sm:block">
+          <Star size={18} fill={thread.isStarred?'currentColor':'none'}/>
         </button>
-
-        <button
-          onClick={() =>
-            onAction(thread.id, { action: thread.isStarred ? 'unstar' : 'star' })
-          }
-          title="Star"
-          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-        >
-          <Star className={`h-[18px] w-[18px] ${thread.isStarred ? 'fill-ink text-ink' : ''}`} />
-        </button>
-
-        <button
-          onClick={() =>
-            onAction(thread.id, { action: thread.isUnread ? 'read' : 'unread' })
-          }
-          title={thread.isUnread ? 'Mark read' : 'Mark unread'}
-          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-        >
-          {thread.isUnread ? <MailOpen className="h-[18px] w-[18px]" /> : <Mail className="h-[18px] w-[18px]" />}
-        </button>
-
-        <div className="relative">
-          <button
-            onClick={() => setSnoozeOpen((v) => !v)}
-            title="Snooze"
-            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-          >
-            <Clock className="h-[18px] w-[18px]" />
-          </button>
-          {snoozeOpen && (
-            <div className="absolute left-0 top-9 z-20 w-40 rounded-lg border border-line bg-panel p-1 shadow-lg">
-              <button
-                onClick={() => handleSnooze(3)}
-                className="flex w-full justify-between rounded px-2 py-1.5 text-xs hover:bg-elevated"
-              >
-                Later today <span className="text-muted">3h</span>
-              </button>
-              <button
-                onClick={() => handleSnooze(24)}
-                className="flex w-full justify-between rounded px-2 py-1.5 text-xs hover:bg-elevated"
-              >
-                Tomorrow <span className="text-muted">1d</span>
-              </button>
-              <button
-                onClick={() => handleSnooze(72)}
-                className="flex w-full justify-between rounded px-2 py-1.5 text-xs hover:bg-elevated"
-              >
-                In 3 days <span className="text-muted">3d</span>
-              </button>
-              <button
-                onClick={() => handleSnooze(168)}
-                className="flex w-full justify-between rounded px-2 py-1.5 text-xs hover:bg-elevated"
-              >
-                Next week <span className="text-muted">7d</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={() => onAction(thread.id, { action: 'trash' })}
-          title="Move to Trash"
-          className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
-        >
-          <Trash2 className="h-[18px] w-[18px]" />
-        </button>
-
-        <span className="ml-auto hidden text-xs text-muted xl:inline">
-          {thread.accountEmail}
-        </span>
+        <details ref={menu} className="relative ml-auto sm:ml-0" onBlur={e=>{
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false;
+        }} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false; e.currentTarget.querySelector('summary')?.focus();}}}>
+          <summary aria-label="More actions" className="flex cursor-pointer list-none items-center gap-1 rounded-lg p-2 text-sm font-medium text-muted hover:bg-elevated">
+            <MoreHorizontal size={18}/> <span className="hidden sm:inline">More</span>
+          </summary>
+          <div className="absolute right-0 top-full z-30 mt-1 w-52 rounded-xl border border-line bg-panel p-1.5 text-sm shadow-lg [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-3 [&_button]:rounded-lg [&_button]:px-3 [&_button]:py-2.5 [&_button:hover]:bg-elevated"
+            onClick={e=>{if((e.target as HTMLElement).closest('button') && menu.current) menu.current.open=false;}}>
+            <button onClick={()=>onAction(thread.id,{action:thread.isArchived?'unarchive':'archive'})}>
+              <Archive size={16}/>{thread.isArchived?'Move to inbox':'Archive'}
+            </button>
+            <div className="sm:hidden"><button onClick={()=>onAction(thread.id,{action:thread.isStarred?'unstar':'star'})}>
+              <Star size={16}/>{thread.isStarred?'Unstar':'Star'}
+            </button></div>
+            <button onClick={()=>onAction(thread.id,{action:thread.isUnread?'read':'unread'})}>
+              {thread.isUnread?<MailOpen size={16}/>:<Mail size={16}/>}{thread.isUnread?'Mark read':'Mark unread'}
+            </button>
+            <details>
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-elevated"><Clock size={16}/> Snooze <ChevronDown className="ml-auto" size={14}/></summary>
+              <div className="ml-5 border-l border-line text-xs">
+                {([3,24,72,168]).map((h,i)=><button key={h} onClick={()=>handleSnooze(h)}>{['In 3 hours','In 1 day','In 3 days','Next week'][i]}</button>)}
+              </div>
+            </details>
+            <button className="text-red-600 dark:text-red-400" onClick={()=>onAction(thread.id,{action:'trash'})}>
+              <Trash2 size={16}/> Move to trash
+            </button>
+          </div>
+        </details>
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-6 lg:px-8">
+      <div key={thread.id} className="flex-1 overflow-y-auto px-3 py-5 sm:px-5">
         <div className="mx-auto max-w-3xl space-y-5">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-elevated px-2 py-1 font-medium text-accent">
+                <Mail size={14} className="shrink-0"/><span className="truncate">{thread.accountEmail}</span>
+              </span>
               {thread.priorityTier === 'P1' && (
                 <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-medium text-panel">
                   Important
@@ -226,18 +167,90 @@ export function ReadingPane({
                 {thread.priorityReasons.join(' · ')}
               </span>
             </div>
-            <h1 className="mt-2.5 text-xl font-semibold leading-snug sm:text-2xl">
+            <h1 className="mt-2.5 break-words text-xl font-bold leading-snug tracking-tight sm:text-[23px]">
               {thread.subject}
             </h1>
             <HiringHint subject={thread.subject} snippet={thread.snippet} />
           </div>
 
+          {loadingBody ? (
+            <div className="rounded-lg border border-line bg-panel p-6 text-center text-xs text-muted">
+              Loading full email…
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {messages.map((msg) => (
+                <article
+                  key={msg.id}
+                  className="rounded-2xl border border-line bg-panel px-3 py-4 sm:px-5 sm:py-5"
+                >
+                  <div className="flex items-start gap-3 border-b border-line pb-3">
+                    <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-elevated font-semibold uppercase text-accent">
+                      {(msg.fromName || msg.fromEmail || '?').slice(0,1)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <strong className="break-all text-[15px] font-semibold">{msg.fromName || msg.fromEmail}</strong>
+                        <time suppressHydrationWarning className="text-xs text-muted">{formatFullTimestamp(msg.date)}</time>
+                      </div>
+                      <details className="mt-1 text-xs text-muted">
+                        <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-1 hover:text-accent">
+                          <span className="truncate">{msg.fromEmail}</span><ChevronDown size={14} className="shrink-0"/>
+                          <span className="sr-only">Message details</span>
+                        </summary>
+                        <div className="mt-2 break-words rounded-lg bg-canvas p-3 leading-5">
+                          <p>From <b>{msg.fromEmail}</b></p>
+                          <p>To <b>{msg.to.join(', ') || thread.accountEmail}</b></p>
+                          <p>Mailbox <b>{thread.accountEmail}</b></p>
+                        </div>
+                      </details>
+                    </div>
+                  </div>
+
+                  <MessageBody message={msg} />
+
+                  {msg.attachments.length > 0 && (
+                    <div className="mt-4 border-t border-line pt-3">
+                      <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
+                        <Paperclip className="h-3.5 w-3.5" />
+                        Attachments ({msg.attachments.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {msg.attachments.map((att) => (
+                          <a
+                            key={att.id}
+                            href={`/api/threads/${encodeURIComponent(
+                              thread.id
+                            )}/attachments/${encodeURIComponent(
+                              att.id
+                            )}?messageId=${encodeURIComponent(
+                              att.messageId || msg.gmailMessageId
+                            )}&filename=${encodeURIComponent(
+                              att.filename
+                            )}&mimeType=${encodeURIComponent(att.mimeType)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-2 rounded-md border border-line bg-elevated px-2.5 py-1.5 text-xs hover:opacity-80"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span className="max-w-[200px] truncate">{att.filename}</span>
+                            <span className="text-muted">{formatBytes(att.sizeBytes)}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+
           {thread.extractedEvents.length > 0 && (
-            <div className="rounded-lg border border-line bg-panel p-3.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+            <details className="rounded-xl border border-line bg-panel p-3.5 space-y-2">
+              <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink">
                 <Calendar className="h-3.5 w-3.5 text-muted" />
-                Dates found in this email
-              </div>
+                Dates in this email ({thread.extractedEvents.length}) <ChevronDown size={16} className="ml-auto"/>
+              </summary>
               {thread.extractedEvents.map((ev, idx) => (
                 <div
                   key={idx}
@@ -279,73 +292,14 @@ export function ReadingPane({
                   </div>
                 </div>
               ))}
-            </div>
+            </details>
           )}
 
-          {loadingBody ? (
-            <div className="rounded-lg border border-line bg-panel p-6 text-center text-xs text-muted">
-              Loading full email…
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {messages.map((msg) => (
-                <article
-                  key={msg.id}
-                  className="rounded-lg border border-line bg-panel p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
-                    <div>
-                      <div className="text-sm font-medium">{msg.fromName}</div>
-                      <div className="text-xs text-muted">
-                        {msg.fromEmail} → {msg.to.join(', ')}
-                      </div>
-                    </div>
-                    <span suppressHydrationWarning className="text-xs text-muted">
-                      {formatFullTimestamp(msg.date)}
-                    </span>
-                  </div>
-
-                  <MessageBody message={msg} />
-
-                  {msg.attachments.length > 0 && (
-                    <div className="mt-4 border-t border-line pt-3">
-                      <div className="mb-2 flex items-center gap-1.5 text-xs text-muted">
-                        <Paperclip className="h-3.5 w-3.5" />
-                        Attachments ({msg.attachments.length})
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {msg.attachments.map((att) => (
-                          <a
-                            key={att.id}
-                            href={`/api/threads/${encodeURIComponent(
-                              thread.id
-                            )}/attachments/${encodeURIComponent(
-                              att.id
-                            )}?messageId=${encodeURIComponent(
-                              att.messageId || msg.gmailMessageId
-                            )}&filename=${encodeURIComponent(
-                              att.filename
-                            )}&mimeType=${encodeURIComponent(att.mimeType)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-2 rounded-md border border-line bg-elevated px-2.5 py-1.5 text-xs hover:opacity-80"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span className="max-w-[200px] truncate">{att.filename}</span>
-                            <span className="text-muted">{formatBytes(att.sizeBytes)}</span>
-                          </a>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
-
-          {/* Simple Quick Reply */}
-          <div className="rounded-lg border border-line bg-panel p-3.5">
-            <div className="mb-2 text-xs text-muted">
+          <details className="rounded-xl border border-line bg-panel p-3.5">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-accent">
+              <Reply size={16}/> Quick reply <ChevronDown size={16} className="ml-auto"/>
+            </summary>
+            <div className="my-2 text-xs text-muted">
               Reply from <span className="text-ink font-medium">{thread.accountEmail}</span>
             </div>
             <textarea
@@ -372,7 +326,7 @@ export function ReadingPane({
                 {sending ? 'Sending…' : 'Send'}
               </button>
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </main>

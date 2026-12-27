@@ -330,3 +330,10 @@ test('private image mode keeps useful links and strips one-pixel trackers',()=>{
   assert.doesNotMatch(html,/example.org\/track|<script>|src="cid:/);
   assert.match(html,/&lt;script&gt;/);
 });
+test('data tables preserve links and stack with safe labels without changing layout tables',()=>{
+  const doc=readerDocument('<table><thead><tr><th>Project</th><th>Actions</th></tr></thead><tbody><tr><td><a href="https://example.org"><sup><img src="https://example.org/icon"></sup></a> <a href="https://example.org">Example</a></td><td><a href="https://example.org/open">Preview</a></td></tr></tbody></table><table><tr><td>Layout</td></tr></table>', '');
+  assert.match(doc, /data-label="Actions"/);
+  assert.match(doc, /<td>Layout<\/td>/);
+  assert.equal(doc.match(/href="/g).length, 2);
+  assert.doesNotMatch(doc, /View link/);
+});
