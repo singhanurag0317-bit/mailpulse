@@ -1,0 +1,78 @@
+import sanitize from 'sanitize-html';
+import { decodeHTMLStrict } from 'entities';
+
+// Newsletter preheaders are often padded with hundreds of invisible entities.
+function unpad(value: string) {
+  return value.replace(/[\u034f\u200b\u2060\ufeff]/g, '').replace(/[\u2007\u00a0]/g, ' ');
+}
+export function previewText(value: string) {
+  return unpad(decodeHTMLStrict(value)).replace(/&(?:#(?:x[\da-f]*|\d*)|nbsp?)$/i,'').replace(/\s+/g, ' ').trim();
+}
+
+export function htmlText(html: string) {
+  const stripped = sanitize(html.replace(/<(?:br\b[^>]*|\/(?:p|div|tr|h[1-6]|li|section))>/gi, '\n')
+    .replace(/<\/t[dh]>/gi,' '), { allowedTags: [], allowedAttributes: {}, nonTextTags: ['head','style','script','textarea','noscript','template'] });
+  return unpad(decodeHTMLStrict(stripped)).replace(/[^\S\n]+/g,' ').replace(/ *\n[ \n]*/g,'\n').trim();
+}
+
+const styles = Object.fromEntries([
+  'color','background-color','font-family','font-weight','font-size','font-style','line-height',
+  'text-align','text-decoration','letter-spacing','vertical-align','border-collapse','border-spacing',
+  'padding','margin','border','border-radius','border-color','border-width','border-style',
+  ...['left','right','top','bottom'].flatMap(side=>['margin-'+side,'padding-'+side,'border-'+side]),
+  'width','max-width','height','display','white-space','visibility','overflow','opacity'
+].map(name=>[name,[/^[\w\s.,%#"'()-]+$/]]));
+const safeUrl = (url = '', image = false) => {
+  if (/[\s\\\u0000-\u001f]/.test(url)) return '';
+  if (!image && /^mailto:[^?@]+@/i.test(url)) return url;
+  if (!(image ? /^https:\/\//i : /^https?:\/\//i).test(url)) return '';
+  try {
+    const parsed = new URL(url);
+    return parsed.username || parsed.password ? '' : parsed.href;
+  } catch { return ''; }
+};
+const escapeText = (s: string) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function plainMarkup(text: string) {
+  return '<pre>' + escapeText(text).replace(/(?:https?:\/\/|mailto:)(?:(?!&(?:lt|gt|quot);)[^\s])+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, value=>{
+    const label = value.replace(/[.,;:!?)\]]+$/, '');
+    const href = /^(https?:|mailto:)/i.test(label) ? label : 'mailto:'+label;
+    return '<a href="'+href+'">'+label+'</a>'+value.slice(label.length);
+  }) + '</pre>';
+}
+
+// Only this server-generated document may enter the sandboxed readers.
+export function readerDocument(html: string | undefined, text: string) {
+  const filter = (input: string) => sanitize(input, {
+    allowedTags: ['a','img','div','span','p','br','hr','center','section','article','header','footer',
+      'b','strong','i','em','u','s','del','small','big','sub','sup','font','blockquote','pre','code',
+      'ul','ol','li','h1','h2','h3','h4','h5','h6','table','thead','tbody','tfoot','tr','th','td','caption'],
+    nonTextTags: ['head','style','script','textarea','noscript','template','iframe','object','svg','math'],
+    allowedAttributes: {
+      '*': ['style','dir','align','valign','bgcolor','width','height','title'],
+      a: ['href','target','rel'], img: ['src','alt'], font: ['color','face','size'],
+      table: ['border','cellpadding','cellspacing'], td: ['rowspan','colspan'], th: ['rowspan','colspan']
+    },
+    allowedSchemes: ['http','https','mailto'], allowProtocolRelative:false,
+    allowedStyles: {'*': styles},
+    transformTags: {
+      a: (tagName,a)=>({tagName,attribs:{...a,href:safeUrl(a.href),target:'_blank',rel:'noopener noreferrer'}}),
+      img: (tagName,a)=>({tagName,attribs:{...a,src:safeUrl(a.src,true)}}),
+      '*': (tagName,a)=>{
+        if (a.style && /url\s*\(|expression|image-set|\\|\/\*/i.test(a.style)) {
+          a.style = a.style.split(';').filter(s=>!/url\s*\(|expression|image-set|\\|\/\*/i.test(s)).join(';');
+        }
+        return {tagName,attribs:a};
+      }
+    }
+  });
+  let content = '';
+  try { if (html) content = unpad(filter(html)); } catch { /* malformed sender CSS */ }
+  if (!content.replace(/<[^>]*>/g,'').trim() && !content.includes('<img')) content = filter(plainMarkup(text));
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+  body{margin:0;padding:12px;color:#202124;background:white;font:15px/1.5 Arial,sans-serif;overflow-wrap:anywhere}
+  table,div,section,article{max-width:100%!important;box-sizing:border-box}
+  img{max-width:100%!important;height:auto!important}a{color:#174eb6}pre{white-space:pre-wrap;font:inherit;margin:0}
+  blockquote{margin:8px;padding-left:12px;border-left:3px solid #ddd}
+  @media(max-width:640px){table{width:auto;max-width:100%!important}td,th{white-space:normal!important}}
+  </style></head><body dir="auto">${content}</body></html>`;
+}

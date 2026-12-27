@@ -1,3 +1,4 @@
+import { MessageBody } from './src/MessageBody';
 import * as Notifications from 'expo-notifications';
 import { getMailboxStatus, managePhoneAlerts } from './src/api';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1337,7 +1338,7 @@ export default function App() {
                         </View>
                         <Text style={styles.timeText}>{formatRelativeTime(msg.date)}</Text>
                       </View>
-                      <Text style={styles.bodyText}>{msg.bodyText}</Text>
+                      <MessageBody message={msg} color={c.ink} accent={c.accent} />
 
                       {msg.attachments?.length > 0 && (
                         <View style={styles.attSection}>

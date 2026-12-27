@@ -1,3 +1,4 @@
+import { previewText } from './mail-reader';
 import {
   DEFAULT_PRIORITY_RULES,
   extractEvents,
@@ -227,7 +228,7 @@ export async function syncAllGmailAccounts({
           const isGmailImportant = labelSet.has('IMPORTANT');
           const isArchived = !labelSet.has('INBOX');
           const isTrashed = labelSet.has('TRASH');
-          const snippet = (latestMsg.bodyText || messages[messages.length - 1].snippet || '')
+          const snippet = previewText(latestMsg.bodyText || messages[messages.length - 1].snippet || '')
             .replace(/\s+/g, ' ')
             .trim()
             .slice(0, 180);
@@ -301,7 +302,7 @@ export async function syncAllGmailAccounts({
             const receivedAt = new Date(Number(message.internalDate)).toISOString();
             const arrival = parseGmailMessage(message);
             const preview = mailPreview(arrival.fromName || arrival.fromEmail, account.label || account.email,
-              arrival.subject, message.snippet?.trim() || arrival.bodyText);
+              arrival.subject, previewText(message.snippet || '') || arrival.bodyText);
             const pushRes = await sendNewMailNotification({ threadId: upserted.id, receivedAt, ...preview })
               .catch(() => ({ sent: 0 }));
             if (!pushRes.sent) continue;
