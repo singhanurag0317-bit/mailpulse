@@ -20,7 +20,7 @@ const styles = Object.fromEntries([
   'text-align','text-decoration','letter-spacing','vertical-align','border-collapse','border-spacing',
   'padding','margin','border','border-radius','border-color','border-width','border-style',
   ...['left','right','top','bottom'].flatMap(side=>['margin-'+side,'padding-'+side,'border-'+side]),
-  'width','max-width','height','display','white-space','visibility','overflow','opacity'
+  'width','max-width','height','display','flex-wrap','align-items','gap','white-space','visibility','overflow','opacity'
 ].map(name=>[name,[/^[\w\s.,%#"'()-]+$/]]));
 const safeUrl = (url = '', image = false) => {
   if (/[\s\\\u0000-\u001f]/.test(url)) return '';
@@ -58,6 +58,27 @@ function imagePlaceholders(content: string) {
   });
 }
 
+// Only simple data tables get a stacked phone view. Newsletter layout tables stay intact.
+function formatTables(html: string) {
+  return html.replace(/<table\b[^>]*>\s*<thead\b[^>]*>(?:(?!<table\b)[\s\S])*?<\/table>/gi, table => {
+    if (/\s(?:rowspan|colspan)=/.test(table)) return table;
+    const headers = Array.from(table.matchAll(/<th\b[^>]*>(.*?)<\/th>/gis), m =>
+      escapeText(decodeHTMLStrict(m[1].replace(/<[^>]+>/g,'')).trim().slice(0,80)));
+    if (!headers.length || headers.some(h=>!h)) return table;
+    let valid = true;
+    const rows = table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, row => {
+      let index = 0;
+      const result = row.replace(/<td\b/gi, () => '<td data-label="'+headers[index++]+'"');
+      if (index && index !== headers.length) valid = false;
+      return result;
+    });
+    if (!valid) return table;
+    return rows.replace('<table','<table class="data-table"')
+      .replace(/<a ([^>]*href="([^"]+)"[^>]*)>(?:<sup>)?(<img [^>]*>)(?:<\/sup>)?<\/a>\s*(?=<a [^>]*href="([^"]+)")/gi,
+        (match, _attrs, href, img, next) => href===next || img.includes('src="'+href+'"') ? '' : match);
+  });
+}
+
 // Only this server-generated document may enter the sandboxed readers.
 export function readerDocument(html: string | undefined, text: string) {
   const filter = (input: string) => sanitize(input, {
@@ -87,7 +108,7 @@ export function readerDocument(html: string | undefined, text: string) {
   try { if (html) content = unpad(filter(html)); } catch { /* malformed sender CSS */ }
   if (!content.replace(/<[^>]*>/g,'').trim() && !content.includes('<img')) content = filter(plainMarkup(text));
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-  body{margin:0;padding:12px;color:#202124;background:white;font:15px/1.5 Arial,sans-serif;overflow-wrap:break-word}
+  body{margin:0;padding:12px;color:#252840;background:white;font:15px/1.65 Arial,sans-serif;overflow-wrap:break-word}
   table,div,section,article{max-width:100%!important;box-sizing:border-box}
   img{max-width:100%!important;height:auto!important}a{color:#174eb6;overflow-wrap:anywhere}pre{overflow-wrap:anywhere;white-space:pre-wrap;font:inherit;margin:0}
   .image-label{display:inline-block;max-width:100%;box-sizing:border-box;font:500 12px/1.4 Arial,sans-serif;color:#45546b;background:#f1f4f8;padding:3px 6px;border-radius:5px;vertical-align:middle;overflow-wrap:normal;word-break:normal;white-space:normal}
@@ -101,5 +122,23 @@ export function readerDocument(html: string | undefined, text: string) {
   blockquote{margin:8px;padding-left:12px;border-left:3px solid #ddd}
   @media(max-width:640px){table{max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:break-word}td[style*="padding:"]{padding-left:10px!important;padding-right:10px!important}td table{width:100%!important}}
   @media(max-width:270px){body{padding:4px}td[style*="padding:"]{padding-left:4px!important;padding-right:4px!important}td,th{overflow-wrap:anywhere}}
-  </style></head><body dir="auto">${imagePlaceholders(content)}</body></html>`;
+  .data-table{width:100%;border-spacing:0;border:1px solid #dfe3ed;border-radius:12px;margin:20px 0;overflow:hidden;font-size:14px;line-height:1.5;color:#252840;background:white}
+  .data-table td,.data-table th{padding:13px 12px!important;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+  .data-table th{background:#f4f5fb;font-weight:600;color:#535975;font-size:12px}
+  .data-table td{border-top:1px solid #e7e9f2}
+  .data-table a{color:#463ab7;font-weight:600;text-decoration:none}
+  .data-table a:hover{text-decoration:underline}
+  .data-table a:only-child{display:inline-block}
+  .data-table td[data-label="Actions"] a{background:#edeaff;padding:5px 11px;border-radius:7px;font-size:13px}
+  .data-table td[data-label="Updated"]{font-size:13px;color:#545c73}
+  @media(max-width:550px){
+    .data-table,.data-table tbody,.data-table tr{display:block}
+    .data-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .data-table tr+tr{border-top:2px solid #dfe3ed}
+    .data-table td{display:grid;grid-template-columns: minmax(76px,32%) minmax(0,1fr);align-items:center;gap:8px;padding:10px 12px!important}
+    .data-table td:first-child{border:none}
+    .data-table td:before{content:attr(data-label);font-size:12px;color:#626983;font-weight:600}
+    .data-table td>*{grid-column:2;justify-self:start}
+  }
+  </style></head><body dir="auto">${imagePlaceholders(formatTables(content))}</body></html>`;
 }
