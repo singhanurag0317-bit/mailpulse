@@ -74,5 +74,6 @@ export function readerDocument(html: string | undefined, text: string) {
   img{max-width:100%!important;height:auto!important}a{color:#174eb6;overflow-wrap:anywhere}pre{overflow-wrap:anywhere;white-space:pre-wrap;font:inherit;margin:0}
   blockquote{margin:8px;padding-left:12px;border-left:3px solid #ddd}
   @media(max-width:640px){table{max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:break-word}td[style*="padding:"]{padding-left:10px!important;padding-right:10px!important}td table{width:100%!important}}
+  @media(max-width:270px){body{padding:4px}td[style*="padding:"]{padding-left:4px!important;padding-right:4px!important}td,th{overflow-wrap:anywhere}}
   </style></head><body dir="auto">${content}</body></html>`;
 }
