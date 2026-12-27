@@ -99,7 +99,7 @@ export function Sidebar({
         <button
           onClick={onOpenCompose}
           disabled={accounts.length === 0}
-          className="btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
+          className="btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40"
         >
           <PenSquare className="h-[18px] w-[18px]" />
           Compose
@@ -107,7 +107,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 pb-4">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           {navItems.map((item) => {
             const active = activeView === item.id;
             return (

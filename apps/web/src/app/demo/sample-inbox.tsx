@@ -91,22 +91,26 @@ export function SampleInbox({ messages }: { messages: SampleMessage[] }) {
         </div>
         <main className={view !== 'inbox' ? 'hidden' : 'min-h-0 min-w-0 flex-1 overflow-y-auto'}>
           <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-8">
-            <h1 className="text-xl font-semibold tracking-tight">Sample inbox</h1>
+            <h1 className="text-[32px] font-extrabold tracking-tight">Sample inbox</h1>
             <p className="mt-2 text-sm text-muted">Six fictional emails, ranked by the same rules as the live inbox. Choose Next steps to see hiring signals and delivery failures. No account required.</p>
-            <section className="mt-5 overflow-hidden rounded-xl border border-line bg-panel" aria-label="Sample messages">
-              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5">
+            <section className="mt-5" aria-label="Sample messages">
+              <div className="mailbox-banner flex items-center justify-between gap-3 px-4 py-4 sm:px-5">
                 <h2 className="text-base font-semibold">{filter === 'All' ? 'Inbox' : filter}</h2>
-                <p className="text-xs text-muted" aria-live="polite">{shown.length} sample {shown.length === 1 ? 'message' : 'messages'} · highest score first</p>
+                <p className="text-xs text-white" aria-live="polite">{shown.length} sample {shown.length === 1 ? 'message' : 'messages'} · highest score first</p>
               </div>
-              <ul className="divide-y divide-line">
+              <ul className="mt-3 space-y-3">
                 {shown.map(({ fromEmail, fromName, subject, snippet, priority }) => (
-                  <li key={fromEmail} className="p-4 sm:p-5">
+                  <li key={fromEmail} className="rounded-[18px] border border-line bg-panel p-4 sm:p-5">
+                    <div className="mb-3 flex items-center gap-2.5">
+                      <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-[var(--accent-soft)] font-bold text-accent">{fromName[0]}</span>
+                      <div className="min-w-0"><p className="font-bold">{fromName}</p><p className="break-all text-[13px] font-semibold text-accent">{fromEmail}</p></div>
+                    </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                      <span className="rounded-md border border-line bg-elevated px-2 py-0.5 font-medium text-ink">{tier[priority.tier]} priority · {priority.score}/100</span>
+                      <span className="rounded-lg bg-[var(--accent-soft)] px-2 py-1 font-semibold text-accent">{tier[priority.tier]} priority · {priority.score}/100</span>
                       <span className="text-muted">{group[priority.category]}</span>
                     </div>
                     <h3 className="mt-2 text-base font-semibold">{subject}</h3>
-                    <p className="mt-1 text-sm text-muted">{fromName}</p>
+
                     <p className="mt-2 text-sm text-ink">{snippet}</p>
                     <HiringHint subject={subject} snippet={snippet} />
                     <p className="mt-3 text-xs text-muted">Why this rank: {priority.reasons.length ? priority.reasons.join(', ') : 'No priority rules matched.'}</p>

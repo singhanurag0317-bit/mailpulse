@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell, BriefcaseBusiness, Inbox, Star, Layers,
+  Bell, BriefcaseBusiness, Inbox, Star, Layers, ChevronDown,
   Check,
   Circle,
   Lock,
@@ -682,11 +682,11 @@ export function CommandCenter() {
         <div className="flex flex-1 items-center justify-center p-4">
         <form
           onSubmit={handleUnlock}
-          className="w-full max-w-sm rounded-xl border border-line bg-panel p-6 shadow-sm space-y-4"
+          className="w-full max-w-sm rounded-3xl border border-line bg-panel p-6 shadow-sm space-y-5"
         >
           <div className="flex items-center gap-2.5">
-            <Lock className="h-5 w-5 text-ink" />
-            <h1 className="text-2xl font-bold">Unlock MailPulse</h1>
+            <Lock className="h-10 w-10 rounded-xl bg-[var(--accent-soft)] p-2.5 text-accent" />
+            <h1 className="text-2xl font-bold tracking-tight">Unlock MailPulse</h1>
           </div>
           <p className="text-sm text-muted">Enter your MailPulse access key to open your Gmail accounts.</p>
           <input
@@ -700,7 +700,7 @@ export function CommandCenter() {
           {authError && <p className="text-xs text-muted">{authError}</p>}
           <button
             type="submit"
-            className="btn-primary w-full rounded-md py-2 text-sm font-medium"
+            className="btn-primary w-full rounded-xl py-3 text-base font-semibold"
           >
             Unlock
           </button>
@@ -731,7 +731,7 @@ export function CommandCenter() {
             onClick={() => void handleSync()}
             disabled={syncing}
             title={syncMessage} aria-label="Refresh"
-            className="btn-primary flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1 rounded-lg p-1.5 sm:p-2 text-[11px] sm:text-xs font-semibold disabled:opacity-40"
+            className="icon-button text-accent flex-col sm:flex-row items-center gap-0.5 sm:gap-1 rounded-lg p-1.5 sm:p-2 text-[11px] sm:text-xs font-semibold disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -944,26 +944,30 @@ export function CommandCenter() {
                 selectedThreadId={selectedThreadId}
                 title={VIEW_TITLES[activeView]}
                 onCompose={()=>{setComposeInitial(undefined);setComposeOpen(true);}}
-                toolbar={<div className="space-y-2.5 border-b border-line p-3 max-sm:pt-0">
-                  <div className="relative rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] pl-10 pr-3 py-2.5">
-                    <Layers className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--accent)]"/>
+                toolbar={<div className="space-y-2.5 px-4">
+                  <div className="mailbox-banner flex items-center gap-2.5 p-3.5">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Layers className="h-5 w-5"/></span>
+                    <div className="relative min-w-0 flex-1">
+                      <p className="break-all font-bold">{accounts.find(a=>a.id===selectedAccountId)?.email || 'All accounts · '+accounts.length}</p>
+                      <p className="mt-0.5 text-xs text-[#ebe9ff]" role="status">{syncLabel}</p>
+                    </div>
+                    <ChevronDown className="relative h-5 w-5 shrink-0"/>
                     <select aria-label="Switch mailbox" value={selectedAccountId}
-                      onChange={e=>{setSelectedAccountId(e.target.value);setSelectedThreadId(null);}}
-                      className="w-full min-w-0 bg-transparent text-sm font-semibold text-[var(--accent)] [&>option]:bg-panel">
+                      onChange={e=>{setSelectedAccountId(e.target.value);setSelectedThreadId(null);setSearchQuery('');}}
+                      className="absolute inset-0 h-full w-full cursor-pointer bg-panel text-ink opacity-0">
                       <option value="">All accounts · {accounts.length}</option>
                       {accounts.map(a=><option key={a.id} value={a.id}>{a.email}</option>)}
                     </select>
-                    <p className="text-xs text-muted" role="status">{syncLabel}</p>
                   </div>
                   <div className="relative sm:hidden">
                     <Search className="absolute left-3 top-3 h-5 w-5 text-muted"/>
                     <input type="search" aria-label="Search mail" placeholder="Search sender, subject or text"
                       value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
-                      className="min-h-11 w-full rounded-xl border border-[var(--control)] bg-canvas pl-10 pr-2 text-base"/>
+                      className="min-h-[46px] w-full rounded-[14px] border border-line bg-panel pl-10 pr-2 text-base"/>
                   </div>
-                  <div className="flex gap-2">{(['All','Unread','Files'] as const).map(f=>
+                  <div className="flex border-b border-line">{(['All','Unread','Files'] as const).map(f=>
                     <button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);setSelectedThreadId(null);}}
-                      className={'min-h-11 flex-1 rounded-full border text-sm font-medium '+(filter===f?'btn-primary border-transparent':'border-[var(--control)] text-ink')}>{f}</button>
+                      className={'min-h-11 flex-1 border-b-[3px] text-sm '+(filter===f?'font-bold border-accent text-accent':'font-medium border-transparent text-muted hover:text-ink')}>{f}</button>
                   )}</div>
                 </div>}
                 hasAccounts={accounts.length > 0}
@@ -1024,7 +1028,7 @@ export function CommandCenter() {
           ] as const).map(([view,label,Icon])=>(
             <button key={view} aria-current={activeView===view?'page':undefined}
               onClick={()=>{setActiveView(view);setSelectedThreadId(null);setSearchQuery('');setFilter('All');}}
-              className={'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold '+(activeView===view?'bg-[var(--accent-soft)] text-[var(--accent)]':'text-muted')}>
+              className={'mx-0.5 my-1 rounded-2xl flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold '+(activeView===view?'bg-[var(--accent-soft)] text-[var(--accent)]':'text-muted')}>
               <Icon className="h-5 w-5"/>{label}
             </button>
           ))}

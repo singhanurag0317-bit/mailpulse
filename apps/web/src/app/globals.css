@@ -71,15 +71,16 @@ body {
 }
 
 .nav-item {
-  @apply flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-muted transition hover:bg-elevated hover:text-ink;
+  @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-muted transition hover:bg-elevated hover:text-ink;
 }
 
 .nav-item[aria-pressed="true"], .nav-item[aria-current="page"] {
-  @apply bg-elevated font-semibold text-ink;
+  @apply font-semibold text-accent;
+  background:var(--accent-soft);
 }
 
 .btn-secondary {
-  @apply rounded-lg border bg-panel px-4 py-2 text-sm font-semibold text-ink hover:bg-elevated;
+  @apply rounded-xl border bg-panel px-4 py-2 text-sm font-semibold text-ink hover:bg-elevated;
   border-color: var(--control);
 }
 
@@ -92,4 +93,42 @@ body {
 
 .signal-panel {
   @apply rounded-lg border border-line bg-elevated p-3 text-sm;
+}
+
+.mailbox-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #4838bc;
+  color: #fff;
+}
+.mailbox-banner::before, .mailbox-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 190px;
+  height: 190px;
+  right: -52px;
+  top: -65px;
+  border-radius: 50%;
+  border: 18px solid #ffffff17;
+  pointer-events: none;
+}
+.mailbox-banner::after { right: -72px; top: -30px; }
+.mailbox-banner:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mail-action {
+  @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[13px] font-semibold text-accent;
+  background: var(--accent-soft);
+}
+.mail-action:hover, .mail-action[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.btn-primary { border-radius: 12px; }
+header .icon-button { border: 0; border-radius: 12px; min-height: 40px; min-width: 36px; }
+header button[aria-label="Refresh"] { color: var(--accent); }
+@media (max-width: 639px) {
+  header .icon-button { padding: 5px 6px; min-height: 44px; }
+  header button[aria-label="Lock MailPulse"] { min-width: 26px; padding-inline: 3px; background: transparent; }
 }

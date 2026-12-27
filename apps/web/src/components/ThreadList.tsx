@@ -12,7 +12,7 @@ interface ThreadListProps {
   title: string;
   hasAccounts: boolean;
   onSelectThread: (thread: EmailThread) => void;
-  onQuickAction: (threadId: string, action: 'star' | 'unstar' | 'archive') => void;
+  onQuickAction: (threadId: string, action: 'star' | 'unstar' | 'archive' | 'unarchive') => void;
   onOpenAccounts: () => void;
 }
 
@@ -28,9 +28,9 @@ export function ThreadList({
   onOpenAccounts,
 }: ThreadListProps) {
   return (
-    <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-panel lg:w-[400px] xl:w-[460px] shrink-0">
-      <div className="flex items-center justify-between sm:border-b border-line px-3 sm:px-5 py-3">
-        <h2 className="min-w-0 text-[28px] leading-tight font-bold">{title}</h2>
+    <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-canvas lg:w-[400px] xl:w-[460px] shrink-0">
+      <div className="flex items-center justify-between gap-2 px-4 py-3">
+        <h2 className="min-w-0 text-[32px] tracking-tight leading-tight font-extrabold">{title}</h2>
         <button onClick={onCompose} disabled={!hasAccounts} className="btn-primary flex items-center gap-1 rounded-lg px-3 min-h-11 text-sm font-semibold disabled:opacity-50 md:hidden">
           <SquarePen className="h-4 w-4"/>Compose
         </button>
@@ -40,7 +40,7 @@ export function ThreadList({
       </div>
 
       {toolbar}
-      <div className="flex-1 overflow-y-auto divide-y divide-line">
+      <div className="flex-1 overflow-y-auto space-y-2.5 p-3">
         {threads.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
             <Inbox className="h-6 w-6 text-muted" />
@@ -72,46 +72,36 @@ export function ThreadList({
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') onSelectThread(thread);
+                  if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onSelectThread(thread);
+                  }
                 }}
-                className={`group relative cursor-pointer px-5 py-4 transition ${
-                  selected ? 'bg-elevated' : 'hover:bg-elevated/50'
+                className={`group relative cursor-pointer rounded-[18px] border bg-panel px-3.5 pt-3.5 pb-2.5 transition focus-visible:outline-accent ${
+                  selected ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-accent'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  {thread.isUnread && (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-ink" />
-                  )}
-                  <span
-                    className={`truncate text-sm ${
-                      thread.isUnread ? 'font-semibold text-ink' : 'font-medium text-muted'
-                    }`}
-                  >
-                    {thread.fromName || thread.fromEmail}
+                <div className="flex items-center gap-2.5">
+                  <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] font-bold text-accent">
+                    {Array.from((thread.fromName || thread.fromEmail || '?').trim())[0]?.toUpperCase()}
+                    {thread.isUnread && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-panel bg-accent"/>}
                   </span>
-                  <span
-                    suppressHydrationWarning
-                    className="ml-auto shrink-0 font-mono text-xs text-muted tabular-nums"
-                  >
-                    {formatRelativeTime(thread.lastMessageAt)}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      {thread.isUnread && <span className="sr-only">Unread message</span>}
+                      <span className={`truncate text-base ${thread.isUnread ? 'font-bold' : 'font-medium'}`}>{thread.fromName || thread.fromEmail}</span>
+                      <time dateTime={thread.lastMessageAt} suppressHydrationWarning className={`ml-auto shrink-0 text-xs tabular-nums ${thread.isUnread?'text-accent':'text-muted'}`}>
+                        {formatRelativeTime(thread.lastMessageAt).split(',')[0]}
+                      </time>
+                    </div>
+                    <p className="break-all text-[13px] font-semibold text-accent">{thread.accountEmail || thread.accountLabel}</p>
+                  </div>
                 </div>
-
-                <div
-                  className={`mt-1.5 line-clamp-1 text-sm ${
-                    thread.isUnread ? 'font-semibold text-ink' : 'text-ink/90'
-                  }`}
-                >
-                  {thread.subject}
-                </div>
-
-                <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted">
-                  {thread.snippet}
-                </p>
-
-                <div className="mt-2.5 flex max-sm:flex-wrap items-center gap-2 text-xs text-muted">
+                <div className={`mt-2 line-clamp-2 break-words text-base leading-snug ${thread.isUnread ? 'font-bold' : 'font-medium'}`}>{thread.subject}</div>
+                <p className="mt-1 truncate text-sm text-muted">{thread.snippet}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   {thread.priorityTier === 'P1' && (
-                    <span className="rounded bg-ink px-2 py-0.5 text-[11px] font-medium text-panel">
+                    <span className="rounded-md bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-semibold text-accent">
                       Important
                     </span>
                   )}
@@ -120,7 +110,6 @@ export function ThreadList({
                       {cat.label}
                     </span>
                   )}
-                  <span className="min-w-0 max-sm:basis-[85%] break-all font-semibold text-[var(--accent)]" title={thread.accountEmail}>{thread.accountEmail || thread.accountLabel}</span>
                   {thread.hasAttachments && <Paperclip className="h-3.5 w-3.5" />}
                   {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 
@@ -133,21 +122,14 @@ export function ThreadList({
                         onQuickAction(thread.id, thread.isStarred ? 'unstar' : 'star')
                       }
                       title={thread.isStarred ? 'Unstar' : 'Star'}
-                      className="icon-button max-sm:min-h-11 max-sm:gap-1 max-sm:border-[var(--control)] max-sm:bg-panel max-sm:text-sm max-sm:font-semibold max-sm:text-[var(--accent)]"
+                      aria-pressed={thread.isStarred}
+                      className="mail-action"
                     >
-                      <Star
-                        className={`h-4 w-4 ${
-                          thread.isStarred ? 'fill-ink text-ink' : 'text-muted'
-                        }`}
-                      />
-                      <span className="sm:hidden">{thread.isStarred ? 'Unstar' : 'Star'}</span>
+                      <Star className={`h-4 w-4 ${thread.isStarred?'fill-current':''}`}/>
+                      {thread.isStarred ? 'Unstar' : 'Star'}
                     </button>
-                    <button
-                      onClick={() => onQuickAction(thread.id, 'archive')}
-                      title="Archive"
-                      className="icon-button max-sm:min-h-11 max-sm:gap-1 max-sm:border-[var(--control)] max-sm:bg-panel max-sm:text-sm max-sm:font-semibold max-sm:text-[var(--accent)]"
-                    >
-                      <Archive className="h-4 w-4" /><span className="sm:hidden">Archive</span>
+                    <button onClick={() => onQuickAction(thread.id, thread.isArchived ? 'unarchive' : 'archive')} className="mail-action">
+                      <Archive className="h-4 w-4"/>{thread.isArchived ? 'Restore' : 'Archive'}
                     </button>
                   </div>
                 </div>
