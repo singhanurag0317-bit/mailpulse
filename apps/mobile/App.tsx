@@ -156,6 +156,10 @@ export default function App() {
   const [body, setBody] = useState('');
   const [replyThreadId, setReplyThreadId] = useState<string | undefined>();
   const [sending, setSending] = useState(false);
+  const [moreOpen,setMoreOpen] = useState(false);
+  const [datesOpen,setDatesOpen] = useState(false);
+  const [replyOpen,setReplyOpen] = useState(false);
+  const [detailsId,setDetailsId] = useState<string|null>(null);
   const [quickReply, setQuickReply] = useState('');
 
   // Manual reminder state
@@ -348,6 +352,7 @@ export default function App() {
   const openThread = async (thread: MobileThread) => {
     const token = session.current;
     setSelected(thread);
+    setMoreOpen(false); setDatesOpen(false); setReplyOpen(false); setDetailsId(null);
     setQuickReply('');
 
     if (thread.isUnread && await performThreadAction(thread.id, 'read').catch(() => false)) {
@@ -1192,7 +1197,7 @@ export default function App() {
         <Modal
           visible={Boolean(selected)}
           animationType="slide"
-          onRequestClose={() => setSelected(null)}
+          onRequestClose={() => moreOpen ? setMoreOpen(false) : setSelected(null)}
         >
           <SafeAreaView style={styles.root}>
             {selected && <>
@@ -1200,18 +1205,61 @@ export default function App() {
                 <Pressable style={styles.secondaryBtn} onPress={()=>setSelected(null)}><Text style={styles.secondaryBtnText}>‹ Back</Text></Pressable>
                 <View style={{flex:1,marginLeft:12}}><Text style={styles.meta}>Mailbox</Text><Text style={styles.address}>{selected.accountEmail}</Text></View>
               </View>
-              <View><ScrollView horizontal contentContainerStyle={{padding:10,gap:8}}>
+                {/* Reply / Forward row */}
+                <View style={[styles.rowCenter, { gap: 7, paddingHorizontal:12, paddingVertical:8, backgroundColor:c.panel, flexWrap:"wrap" }]}>
+                  <Pressable
+                    style={[styles.primaryBtn,{paddingHorizontal:10}]}
+                    disabled={!selected.messages?.length}
+                    onPress={() =>
+                      openCompose({
+                        accountId: selected.accountId,
+                        to: replyAddress(selected),
+                        subject: selected.subject.startsWith('Re:')
+                          ? selected.subject
+                          : `Re: ${selected.subject}`,
+                        threadId: selected.gmailThreadId,
+                      })
+                    }
+                  >
+                    <View style={[styles.rowCenter, { gap: 6 }]}>
+                      <Icon name="corner-up-left" size={15} color={c.accentText} />
+                      <Text style={styles.primaryBtnText}>Reply</Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    disabled={!selected.messages?.length}
+                    onPress={() =>
+                      openCompose({
+                        accountId: selected.accountId,
+                        to: '',
+                        subject: `Fwd: ${selected.subject}`,
+                        body: `\n\n--- Forwarded message ---\nFrom: ${selected.fromName} <${selected.fromEmail}>\nSubject: ${selected.subject}\n\n${selectedMessages[0]?.bodyText || selected.snippet}`,
+                      })
+                    }
+                  >
+                    <View style={[styles.rowCenter, { gap: 6 }]}>
+                      <Icon name="corner-up-right" size={15} color={c.accent} />
+                      <Text style={styles.secondaryBtnText}>Forward</Text>
+                    </View>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{expanded:moreOpen}} style={[styles.secondaryBtn,{marginLeft:'auto',backgroundColor:c.elevated,borderColor:c.line}]} onPress={()=>setMoreOpen(v=>!v)}>
+                    <Text style={styles.secondaryBtnText}>{moreOpen?'Close':'More'}</Text>
+                  </Pressable>
+                </View>
+              {moreOpen && <View style={{padding:12,gap:8,flexDirection:"row",flexWrap:"wrap",backgroundColor:c.panel,borderTopWidth:1,borderColor:c.line}}>
                 {([ [selected.isArchived?'unarchive':'archive',selected.isArchived?'Restore':'Archive'],
                     [selected.isStarred?'unstar':'star',selected.isStarred?'Unstar':'Star'],
                     [selected.isUnread?'read':'unread',selected.isUnread?'Mark read':'Mark unread'],
                     [selected.snoozedUntil?'unsnooze':'snooze',selected.snoozedUntil?'Unsnooze':'Snooze'],
                     ['trash','Trash']] as [ThreadAction,string][]).map(([action,label])=>
                   <Pressable key={action} style={styles.secondaryBtn} onPress={()=>{
+                    setMoreOpen(false);
                     if (action==='trash') Alert.alert('Move to trash?',selected.subject,[{text:'Cancel'},{text:'Trash',style:'destructive',onPress:()=>void handleAction(selected.id,action)}]);
                     else if (action==='snooze') setSnoozeOpen(true);
                     else void handleAction(selected.id,action);
                   }}><Text style={[styles.secondaryBtnText,action==='trash' && {color:c.danger}]}>{label}</Text></Pressable>)}
-              </ScrollView></View>
+              </View>}
             </>}
 
             {selected && (
@@ -1237,87 +1285,6 @@ export default function App() {
                 {selected.applicationCandidate && <Pressable style={styles.secondaryBtn} onPress={()=>{setCandidate(selected.applicationCandidate || null);switchView('applications');}}>
                   <Text style={styles.secondaryBtnText}>Track application</Text>
                 </Pressable>}
-                {/* Reply / Forward row */}
-                <View style={[styles.rowCenter, { gap: 8 }]}>
-                  <Pressable
-                    style={styles.secondaryBtn}
-                    onPress={() =>
-                      openCompose({
-                        accountId: selected.accountId,
-                        to: replyAddress(selected),
-                        subject: selected.subject.startsWith('Re:')
-                          ? selected.subject
-                          : `Re: ${selected.subject}`,
-                        threadId: selected.gmailThreadId,
-                      })
-                    }
-                  >
-                    <View style={[styles.rowCenter, { gap: 6 }]}>
-                      <Icon name="corner-up-left" size={13} color={c.ink} />
-                      <Text style={styles.secondaryBtnText}>Reply</Text>
-                    </View>
-                  </Pressable>
-                  <Pressable
-                    style={styles.secondaryBtn}
-                    onPress={() =>
-                      openCompose({
-                        accountId: selected.accountId,
-                        to: '',
-                        subject: `Fwd: ${selected.subject}`,
-                        body: `\n\n--- Forwarded message ---\nFrom: ${selected.fromName} <${selected.fromEmail}>\nSubject: ${selected.subject}\n\n${selectedMessages[0]?.bodyText || selected.snippet}`,
-                      })
-                    }
-                  >
-                    <View style={[styles.rowCenter, { gap: 6 }]}>
-                      <Icon name="corner-up-right" size={13} color={c.ink} />
-                      <Text style={styles.secondaryBtnText}>Forward</Text>
-                    </View>
-                  </Pressable>
-                </View>
-
-                {/* Detected Dates & Meetings */}
-                {selected.extractedEvents?.length > 0 && (
-                  <View style={styles.card}>
-                    <View style={[styles.rowCenter, { gap: 6, marginBottom: 8 }]}>
-                      <Icon name="calendar" size={13} color={c.muted} />
-                      <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
-                        Dates found in this email
-                      </Text>
-                    </View>
-                    <View style={{ gap: 8 }}>
-                      {selected.extractedEvents.map((ev, idx) => (
-                        <View key={idx} style={styles.eventInner}>
-                          <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
-                            {ev.displayLabel}
-                          </Text>
-                          <View style={[styles.rowCenter, { gap: 8, marginTop: 8, flexWrap: 'wrap' }]}>
-                            {ev.meetingUrl && (
-                              <Pressable
-                                style={styles.secondaryBtn}
-                                onPress={() => void Linking.openURL(ev.meetingUrl!)}
-                              >
-                                <Text style={styles.secondaryBtnText}>Join</Text>
-                              </Pressable>
-                            )}
-                            <Pressable
-                              style={styles.secondaryBtn}
-                              onPress={() => void handleSaveEventReminder(selected, ev)}
-                            >
-                              <Text style={styles.secondaryBtnText}>Remind</Text>
-                            </Pressable>
-                            <Pressable
-                              style={styles.primaryBtn}
-                              onPress={() => void Linking.openURL(ev.calendarUrl)}
-                            >
-                              <Text style={styles.primaryBtnText}>Add to Calendar</Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                )}
-
                 {/* Messages */}
                 {loadingBody ? (
                   <View style={[styles.card, { alignItems: 'center', paddingVertical: 24 }]}>
@@ -1327,17 +1294,23 @@ export default function App() {
                 ) : (
                   selectedMessages.map((msg) => (
                     <View key={msg.id} style={styles.card}>
-                      <View style={styles.msgHeader}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: c.ink, fontSize: 13, fontWeight: '600' }}>
-                            {msg.fromName}
-                          </Text>
-                          <Text style={styles.meta} numberOfLines={1}>
-                            {msg.fromEmail}
-                          </Text>
+                      <Pressable accessibilityRole="button" accessibilityState={{expanded:detailsId===msg.id}} onPress={()=>setDetailsId(v=>v===msg.id?null:msg.id)} style={[styles.msgHeader,{gap:10}]}>
+                        <View style={[styles.avatar,{backgroundColor:c.accentSoft}]}>
+                          <Text style={{color:c.accent,fontWeight:'700',fontSize:16}}>{(msg.fromName||msg.fromEmail||'?').slice(0,1).toUpperCase()}</Text>
                         </View>
-                        <Text style={styles.timeText}>{formatRelativeTime(msg.date)}</Text>
-                      </View>
+                        <View style={{flex:1}}>
+                          <Text style={{color:c.ink,fontSize:16,fontWeight:'600'}}>{msg.fromName || msg.fromEmail}</Text>
+                          <Text style={styles.meta} numberOfLines={detailsId===msg.id?undefined:1}>{msg.fromEmail}</Text>
+                        </View>
+                        <View style={{alignItems:'flex-end'}}>
+                          <Text style={styles.timeText}>{formatRelativeTime(msg.date)}</Text>
+                          <Text style={[styles.meta,{color:c.accent}]}>{detailsId===msg.id?'Hide':'Details'}</Text>
+                        </View>
+                      </Pressable>
+                      {detailsId===msg.id && <View style={{padding:10,backgroundColor:c.elevated,borderRadius:10}}>
+                        <Text style={styles.meta}>To {msg.to?.join(', ') || selected.accountEmail}</Text>
+                        <Text style={styles.meta}>{new Date(msg.date).toLocaleString()}</Text>
+                      </View>}
                       <MessageBody message={msg} color={c.ink} accent={c.accent} />
 
                       {msg.attachments?.length > 0 && (
@@ -1381,8 +1354,57 @@ export default function App() {
                   ))
                 )}
 
+                {/* Detected Dates & Meetings */}
+                {selected.extractedEvents?.length > 0 && (
+                  <View style={styles.card}>
+                    <Pressable accessibilityRole="button" accessibilityState={{expanded:datesOpen}} onPress={()=>setDatesOpen(v=>!v)} style={[styles.rowCenter, { gap: 8, minHeight:44 }]}>
+                      <Icon name="calendar" size={13} color={c.muted} />
+                      <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
+                        Dates in this email ({selected.extractedEvents.length})
+                      </Text>
+                      <Text style={[styles.secondaryBtnText,{marginLeft:'auto'}]}>{datesOpen?'Hide':'Show'}</Text>
+                    </Pressable>
+                    {datesOpen && <View style={{ gap: 8 }}>
+                      {selected.extractedEvents.map((ev, idx) => (
+                        <View key={idx} style={styles.eventInner}>
+                          <Text style={{ color: c.ink, fontSize: 12, fontWeight: '600' }}>
+                            {ev.displayLabel}
+                          </Text>
+                          <View style={[styles.rowCenter, { gap: 8, marginTop: 8, flexWrap: 'wrap' }]}>
+                            {ev.meetingUrl && (
+                              <Pressable
+                                style={styles.secondaryBtn}
+                                onPress={() => void Linking.openURL(ev.meetingUrl!)}
+                              >
+                                <Text style={styles.secondaryBtnText}>Join</Text>
+                              </Pressable>
+                            )}
+                            <Pressable
+                              style={styles.secondaryBtn}
+                              onPress={() => void handleSaveEventReminder(selected, ev)}
+                            >
+                              <Text style={styles.secondaryBtnText}>Remind</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.primaryBtn}
+                              onPress={() => void Linking.openURL(ev.calendarUrl)}
+                            >
+                              <Text style={styles.primaryBtnText}>Add to Calendar</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ))}
+                    </View>}
+                  </View>
+                )}
+
                 {/* Quick Reply Box */}
                 <View style={styles.card}>
+                  <Pressable accessibilityRole="button" accessibilityState={{expanded:replyOpen}} onPress={()=>setReplyOpen(v=>!v)} style={[styles.rowBetween,{minHeight:44}]}>
+                    <Text style={styles.secondaryBtnText}>Quick reply</Text>
+                    <Text style={styles.meta}>{replyOpen?'Hide':quickReply?'Draft':'Write'}</Text>
+                  </Pressable>
+                  {replyOpen && <>
                   <Text style={styles.meta}>Reply from {selected.accountEmail}</Text>
                   <Text style={styles.address}>To {replyAddress(selected) || 'Choose recipient in Full editor'}</Text>
                   <TextInput
@@ -1425,6 +1447,7 @@ export default function App() {
                       </Text>
                     </Pressable>
                   </View>
+                  </>}
                 </View>
               </ScrollView>
             )}

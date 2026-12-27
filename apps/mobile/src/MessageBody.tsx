@@ -15,9 +15,9 @@ export function MessageBody({message,color,accent}: {
   const [plain,setPlain]=useState(false);
   const {height}=useWindowDimensions();
   const html=message.readerHtml;
-  const label={color:accent,fontWeight:'600' as const,paddingVertical:12};
+  const label={color:accent,fontSize:13,fontWeight:'600' as const,paddingVertical:12};
   return <View style={{marginTop:6}}>
-    {html && <View style={{flexDirection:'row',gap:20,flexWrap:'wrap'}}>
+    {html && <View style={{flexDirection:'row',gap:18,justifyContent:'flex-end',flexWrap:'wrap'}}>
       {!plain && !images && /<img [^>]*src="https:/i.test(html) &&
         <Pressable accessibilityRole="button" onPress={()=>setImages(true)}><Text style={label}>Show images</Text></Pressable>}
       <Pressable accessibilityRole="button" onPress={()=>setPlain(!plain)}>
