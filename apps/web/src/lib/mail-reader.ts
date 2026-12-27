@@ -11,7 +11,7 @@ export function previewText(value: string) {
 
 export function htmlText(html: string) {
   const stripped = sanitize(html.replace(/<(?:br\b[^>]*|\/(?:p|div|tr|h[1-6]|li|section))>/gi, '\n')
-    .replace(/<\/t[dh]>/gi,' '), { allowedTags: [], allowedAttributes: {}, nonTextTags: ['head','style','script','textarea','noscript','template'] });
+    .replace(/<\/t[dh]>/gi,' '), { allowedTags: [], allowedAttributes: {}, nonTextTags: ['head','title','style','script','textarea','noscript','template'] });
   return unpad(decodeHTMLStrict(stripped)).replace(/[^\S\n]+/g,' ').replace(/ *\n[ \n]*/g,'\n').trim();
 }
 
@@ -46,7 +46,7 @@ export function readerDocument(html: string | undefined, text: string) {
     allowedTags: ['a','img','div','span','p','br','hr','center','section','article','header','footer',
       'b','strong','i','em','u','s','del','small','big','sub','sup','font','blockquote','pre','code',
       'ul','ol','li','h1','h2','h3','h4','h5','h6','table','thead','tbody','tfoot','tr','th','td','caption'],
-    nonTextTags: ['head','style','script','textarea','noscript','template','iframe','object','svg','math'],
+    nonTextTags: ['head','title','style','script','textarea','noscript','template','iframe','object','svg','math'],
     allowedAttributes: {
       '*': ['style','dir','align','valign','bgcolor','width','height','title'],
       a: ['href','target','rel'], img: ['src','alt'], font: ['color','face','size'],
@@ -69,10 +69,11 @@ export function readerDocument(html: string | undefined, text: string) {
   try { if (html) content = unpad(filter(html)); } catch { /* malformed sender CSS */ }
   if (!content.replace(/<[^>]*>/g,'').trim() && !content.includes('<img')) content = filter(plainMarkup(text));
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-  body{margin:0;padding:12px;color:#202124;background:white;font:15px/1.5 Arial,sans-serif;overflow-wrap:anywhere}
+  body{margin:0;padding:12px;color:#202124;background:white;font:15px/1.5 Arial,sans-serif;overflow-wrap:break-word}
   table,div,section,article{max-width:100%!important;box-sizing:border-box}
-  img{max-width:100%!important;height:auto!important}a{color:#174eb6}pre{white-space:pre-wrap;font:inherit;margin:0}
+  img{max-width:100%!important;height:auto!important}a{color:#174eb6;overflow-wrap:anywhere}pre{overflow-wrap:anywhere;white-space:pre-wrap;font:inherit;margin:0}
   blockquote{margin:8px;padding-left:12px;border-left:3px solid #ddd}
-  @media(max-width:640px){table{width:auto;max-width:100%!important}td,th{white-space:normal!important}}
+  @media(max-width:640px){table{max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:break-word}td[style*="padding:"]{padding-left:10px!important;padding-right:10px!important}td table{width:100%!important}}
+  @media(max-width:270px){body{padding:4px}td[style*="padding:"]{padding-left:4px!important;padding-right:4px!important}td,th{overflow-wrap:anywhere}}
   </style></head><body dir="auto">${content}</body></html>`;
 }
