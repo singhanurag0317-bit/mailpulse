@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight, CircleAlert, Eye, EyeOff, KeyRound, Mail, LoaderCircle,
   Bell, BriefcaseBusiness, Inbox, Star, Layers, ChevronDown,
   Check,
   Circle,
@@ -65,6 +66,8 @@ export function CommandCenter() {
   const [locked, setLocked] = useState(false);
   const [accessRequired, setAccessRequired] = useState(false);
   const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [checkingKey, setCheckingKey] = useState(false);
+  const [showKey, setShowKey] = useState(false);
   const [authError, setAuthError] = useState('');
 
   // Zero hardcoded fake data — populated exclusively from real backend
@@ -575,20 +578,35 @@ export function CommandCenter() {
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError('');
-    const res = await fetch('/api/auth/unlock', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: accessKeyInput }),
-    });
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({}));
-      setAuthError(error.error || 'Could not unlock MailPulse');
+    if (checkingKey) return;
+    const key = accessKeyInput.trim();
+    if (!key) {
+      setAuthError('Enter your access key to continue.');
       return;
     }
-    setAccessKeyInput('');
-    setLocked(false);
-    void loadLiveData();
+    setShowKey(false);
+    setCheckingKey(true);
+    setAuthError('');
+    try {
+      const res = await fetch('/api/auth/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key }),
+      });
+      if (!res.ok) {
+        setAuthError(res.status === 401
+          ? 'Incorrect access key. Check for extra spaces or missing characters.'
+          : 'MailPulse could not verify your key. Try again later.');
+        return;
+      }
+      setAccessKeyInput('');
+      setLocked(false);
+      void loadLiveData();
+    } catch {
+      setAuthError('Can’t reach MailPulse. Check your connection and try again.');
+    } finally {
+      setCheckingKey(false);
+    }
   };
 
   useEffect(() => {
@@ -679,34 +697,39 @@ export function CommandCenter() {
     return (
       <div className="flex h-dvh flex-col bg-canvas">
         <WorkspaceHeader />
-        <div className="flex flex-1 items-center justify-center p-4">
-        <form
-          onSubmit={handleUnlock}
-          className="w-full max-w-sm rounded-3xl border border-line bg-panel p-6 shadow-sm space-y-5"
-        >
-          <div className="flex items-center gap-2.5">
-            <Lock className="h-10 w-10 rounded-xl bg-[var(--accent-soft)] p-2.5 text-accent" />
-            <h1 className="text-2xl font-bold tracking-tight">Unlock MailPulse</h1>
-          </div>
-          <p className="text-sm text-muted">Enter your MailPulse access key to open your Gmail accounts.</p>
-          <input
-            type="password"
-            required
-            value={accessKeyInput}
-            onChange={(e) => setAccessKeyInput(e.target.value)}
-            aria-label="Access key" placeholder="Access key"
-            className="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm outline-none focus:border-ink/40"
-          />
-          {authError && <p className="text-xs text-muted">{authError}</p>}
-          <button
-            type="submit"
-            className="btn-primary w-full rounded-xl py-3 text-base font-semibold"
-          >
-            Unlock
-          </button>
-          <Link href="/demo" className="block text-center text-xs underline underline-offset-4">Try the sample inbox</Link>
-        </form>
-        </div>
+        <main className="unlock-page">
+          <form onSubmit={handleUnlock} className="unlock-card" aria-busy={checkingKey}>
+            <div className="unlock-art" aria-hidden="true">
+              <span className="glass-seal"><Mail size={49} strokeWidth={1.5}/><Lock size={34}/></span>
+            </div>
+            <div className="p-6 sm:p-8">
+              <h1 className="text-3xl font-bold tracking-tight">Unlock MailPulse</h1>
+              <p className="mt-2 mb-6 text-[15px] text-muted">Enter your access key to open your connected inboxes.</p>
+              <label htmlFor="access-key" className="text-sm font-semibold">Access key</label>
+              <div className="key-entry mt-2 flex items-center gap-2 rounded-xl border border-[var(--control)] bg-canvas pl-3">
+                <KeyRound size={18} aria-hidden="true"/>
+                <input id="access-key" type={showKey ? 'text' : 'password'} autoComplete="current-password"
+                  placeholder="Enter access key" autoCapitalize="none" spellCheck={false} readOnly={checkingKey}
+                  aria-invalid={!!authError} aria-describedby={authError ? 'access-error' : undefined}
+                  value={accessKeyInput} onChange={(e) => {setAccessKeyInput(e.target.value); setAuthError('');}}
+                  className="h-[52px] min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted" />
+                <button type="button" disabled={checkingKey} aria-label={showKey ? 'Hide access key' : 'Show access key'}
+                  className="grid h-12 w-12 place-items-center" onClick={() => setShowKey(v => !v)}>
+                  {showKey ? <EyeOff size={19}/> : <Eye size={19}/>}
+                </button>
+              </div>
+              {authError && <p id="access-error" role="alert" className="mt-2 flex gap-2 text-sm font-medium">
+                <CircleAlert className="mt-0.5 shrink-0" size={17}/>{authError}
+              </p>}
+              <button type="submit" disabled={checkingKey} className="btn-primary mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 font-semibold">
+                {checkingKey ? 'Checking key…' : authError && accessKeyInput.trim() ? 'Try again' : 'Unlock inbox'}
+                {checkingKey ? <LoaderCircle className="animate-spin" size={18}/> : <ArrowRight size={18}/>}
+              </button>
+              <p className="mt-5 text-center text-xs text-muted">Your MailPulse key is separate from Gmail.</p>
+              <Link href="/demo" className="mt-4 block text-center text-sm underline underline-offset-4">Try the sample inbox</Link>
+            </div>
+          </form>
+        </main>
       </div>
     );
   }
@@ -949,7 +972,7 @@ export function CommandCenter() {
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Layers className="h-5 w-5"/></span>
                     <div className="relative min-w-0 flex-1">
                       <p className="break-all font-bold">{accounts.find(a=>a.id===selectedAccountId)?.email || 'All accounts · '+accounts.length}</p>
-                      <p className="mt-0.5 text-xs text-[#ebe9ff]" role="status">{syncLabel}</p>
+                      <p className="mt-0.5 text-xs text-[#ededed]" role="status">{syncLabel}</p>
                     </div>
                     <ChevronDown className="relative h-5 w-5 shrink-0"/>
                     <select aria-label="Switch mailbox" value={selectedAccountId}

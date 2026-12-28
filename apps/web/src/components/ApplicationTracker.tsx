@@ -145,7 +145,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
           </div>
         </header>
         {followUpStatus && <p role="status" className="rounded-lg border border-line bg-panel p-3 text-sm">{followUpStatus}</p>}
-        {error && <p role="alert" className="rounded-lg border border-red-400 bg-panel p-3 text-sm">{error}</p>}
+        {error && <p role="alert" className="rounded-lg border border-ink font-semibold bg-panel p-3 text-sm">{error}</p>}
         {loading ? <p role="status" className="text-muted">Loading applications…</p> : loadFailed ? null : <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[['Tracked', records.length], ['Assessments', records.filter(r => r.status === 'Assessment').length], ['Interviews', records.filter(r => r.status === 'Interview').length], ['Offers', records.filter(r => r.status === 'Offer' || r.status === 'Accepted').length]].map(([label, count]) =>

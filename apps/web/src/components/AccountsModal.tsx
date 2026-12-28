@@ -34,7 +34,7 @@ export function AccountsModal({
 
   const connectHref = `/api/auth/google/start?label=${encodeURIComponent(
     label.trim()
-  )}&color=${encodeURIComponent('#52525b')}`;
+  )}&color=${encodeURIComponent('#525252')}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

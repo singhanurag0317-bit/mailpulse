@@ -4,30 +4,30 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #f5f6fc;
+  --bg-canvas: #f5f5f5;
   --bg-panel: #ffffff;
-  --bg-elevated: #eef0fa;
-  --border-line: #dfe2ef;
-  --text-ink: #191b35;
-  --text-muted: #565d78;
-  --accent-soft: #ece9ff;
-  --accent: #5141cd;
-  --control: #8489a6;
+  --bg-elevated: #eeeeee;
+  --border-line: #d6d6d6;
+  --text-ink: #181818;
+  --text-muted: #555555;
+  --accent-soft: #e8e8e8;
+  --accent: #222222;
+  --control: #767676;
   --accent-fg: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: #101124;
-  --bg-panel: #191c33;
-  --bg-elevated: #242744;
-  --border-line: #363954;
-  --text-ink: #f4f4ff;
-  --text-muted: #b5bad5;
-  --accent-soft: #312b61;
-  --accent: #bdb5ff;
-  --accent-fg: #201953;
-  --control: #8489a6;
+  --bg-canvas: #101010;
+  --bg-panel: #1b1b1b;
+  --bg-elevated: #292929;
+  --border-line: #424242;
+  --text-ink: #f5f5f5;
+  --text-muted: #bdbdbd;
+  --accent-soft: #363636;
+  --accent: #f5f5f5;
+  --accent-fg: #161616;
+  --control: #929292;
 }
 
 html,
@@ -45,11 +45,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.28);
+  background: rgba(113, 113, 113, 0.28);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.45);
+  background: rgba(113, 113, 113, 0.45);
 }
 
 .btn-primary {
@@ -95,40 +95,101 @@ body {
   @apply rounded-lg border border-line bg-elevated p-3 text-sm;
 }
 
-.mailbox-banner {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: 18px;
-  background: #4838bc;
+/* Two-tone navigation stays dark in both modes. Only style the app shell. */
+.workspace-bar {
+  background: linear-gradient(150deg,#1d1d1d,#0c0c0c 70%);
+  border-color: #333;
+  color: white;
+}
+.workspace-bar .icon-button {
+  background: #ffffff0d;
   color: #fff;
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  min-height: 42px;
+  min-width: 38px;
 }
-.mailbox-banner::before, .mailbox-banner::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  width: 190px;
-  height: 190px;
-  right: -52px;
-  top: -65px;
-  border-radius: 50%;
-  border: 18px solid #ffffff17;
-  pointer-events: none;
+.workspace-bar .icon-button:hover { background:#ffffff25 }
+.workspace-bar :focus-visible { outline-color: white }
+.workspace-bar .bg-canvas { color:var(--text-ink) }
+.mailbox-banner,.unlock-art {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(132deg,#383838,#101010 68%);
+  color: white;
 }
-.mailbox-banner::after { right: -72px; top: -30px; }
-.mailbox-banner:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mailbox-banner {
+  border-radius: 17px;
+  border: 1px solid #ffffff40;
+  box-shadow: 0 3px 7px #0001;
+}
+.mailbox-banner::before,.mailbox-banner::after,.unlock-art::before,.unlock-art::after {
+  content:"";
+  position:absolute;
+  pointer-events:none;
+  z-index:-1;
+  border-radius:50%;
+  transform:rotate(-24deg);
+  border:1px solid #ffffff45;
+  background:linear-gradient(174deg,#ffffff30,transparent 40%,#ffffff27 87%,#ffffff08);
+  box-shadow:inset 0 1px 2px #ffffff50;
+}
+.mailbox-banner::before,.mailbox-banner::after {width:48%;height:86%;right:-9%;top:-30%}
+.mailbox-banner::after {right:-17%;top:14%}
+.mailbox-banner:focus-within {outline:2px solid var(--accent);outline-offset:3px}
 .mail-action {
   @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[13px] font-semibold text-accent;
-  background: var(--accent-soft);
+  background:var(--bg-elevated);
+  border:1px solid var(--border-line);
 }
-.mail-action:hover, .mail-action[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-fg);
+.mail-action:hover,.mail-action[aria-pressed="true"] {background:var(--accent);color:var(--accent-fg)}
+.btn-primary {
+  border-radius:14px;
+  background:linear-gradient(#353535,#111);
+  box-shadow:inset 0 1px 1px #ffffff50,0 2px 4px #0001;
 }
-.btn-primary { border-radius: 12px; }
-header .icon-button { border: 0; border-radius: 12px; min-height: 40px; min-width: 36px; }
-header button[aria-label="Refresh"] { color: var(--accent); }
-@media (max-width: 639px) {
-  header .icon-button { padding: 5px 6px; min-height: 44px; }
-  header button[aria-label="Lock MailPulse"] { min-width: 26px; padding-inline: 3px; background: transparent; }
+.dark .btn-primary,.mail-list>div:first-child .btn-primary {background:linear-gradient(#fff,#ddd);color:#111}
+.dark .mail-list {background:linear-gradient(145deg,#242424,#101010 74%)}
+.dark .mail-card {background:linear-gradient(135deg,#ffffff0d,#ffffff04),#171717}
+.unlock-page {
+  flex:1;
+  overflow:auto;
+  display:flex;
+  padding:clamp(12px,3vw,40px);
+  background:linear-gradient(145deg,var(--bg-canvas),var(--bg-elevated));
+}
+.unlock-card {
+  margin:auto;
+  width:min(100%,420px);
+  border:1px solid var(--border-line);
+  border-radius:28px;
+  background:var(--bg-panel);
+  overflow:hidden;
+  box-shadow:0 22px 60px #0002;
+}
+.unlock-art {display:grid;place-items:center;height:clamp(140px,24vh,230px);background:#101010}
+.unlock-art::before,.unlock-art::after {width:145%;height:63%;left:-21%;top:0}
+.unlock-art::after {top:32%;transform:rotate(-18deg)}
+.glass-seal {
+  position:relative;
+  display:grid;
+  place-items:center;
+  height:94px;
+  width:94px;
+  background:#ffffff18;
+  backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 3px #fffa,0 10px 24px #0004;
+  border:1px solid #fff6;
+  border-radius:28px;
+}
+.glass-seal svg:last-child {position:absolute;right:-6px;bottom:-5px;padding:8px;border-radius:50%;background:#fff;color:#111}
+.key-entry:focus-within,.key-entry:has([aria-invalid="true"]) {box-shadow:0 0 0 1px var(--text-ink);border-color:var(--text-ink)}
+@media (max-width:767px) {
+  .mail-list {background:linear-gradient(#101010 102px,var(--bg-canvas) 102px)}
+  .mail-list>div:first-child {color:white}
+}
+@media (max-width:639px) {
+  .workspace-bar .icon-button {padding:5px 6px;min-height:44px;min-width:34px}
+  .workspace-bar button[aria-label="Lock MailPulse"] {min-width:26px;padding-inline:3px;background:transparent}
 }
