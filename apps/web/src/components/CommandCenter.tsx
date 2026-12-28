@@ -949,7 +949,7 @@ export function CommandCenter() {
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Layers className="h-5 w-5"/></span>
                     <div className="relative min-w-0 flex-1">
                       <p className="break-all font-bold">{accounts.find(a=>a.id===selectedAccountId)?.email || 'All accounts · '+accounts.length}</p>
-                      <p className="mt-0.5 text-xs text-[#ebe9ff]" role="status">{syncLabel}</p>
+                      <p className="mt-0.5 text-xs text-[#ededed]" role="status">{syncLabel}</p>
                     </div>
                     <ChevronDown className="relative h-5 w-5 shrink-0"/>
                     <select aria-label="Switch mailbox" value={selectedAccountId}

@@ -108,11 +108,11 @@ export function readerDocument(html: string | undefined, text: string) {
   try { if (html) content = unpad(filter(html)); } catch { /* malformed sender CSS */ }
   if (!content.replace(/<[^>]*>/g,'').trim() && !content.includes('<img')) content = filter(plainMarkup(text));
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-  body{margin:0;padding:12px;color:#252840;background:white;font:15px/1.65 Arial,sans-serif;overflow-wrap:break-word}
+  body{margin:0;padding:12px;color:#242424;background:white;font:15px/1.65 Arial,sans-serif;overflow-wrap:break-word}
   table,div,section,article{max-width:100%!important;box-sizing:border-box}
-  img{max-width:100%!important;height:auto!important}a{color:#174eb6;overflow-wrap:anywhere}pre{overflow-wrap:anywhere;white-space:pre-wrap;font:inherit;margin:0}
-  .image-label{display:inline-block;max-width:100%;box-sizing:border-box;font:500 12px/1.4 Arial,sans-serif;color:#45546b;background:#f1f4f8;padding:3px 6px;border-radius:5px;vertical-align:middle;overflow-wrap:normal;word-break:normal;white-space:normal}
-  a .image-label{color:#15589e}
+  img{max-width:100%!important;height:auto!important}a{color:#202020;text-decoration:underline;overflow-wrap:anywhere}pre{overflow-wrap:anywhere;white-space:pre-wrap;font:inherit;margin:0}
+  .image-label{display:inline-block;max-width:100%;box-sizing:border-box;font:500 12px/1.4 Arial,sans-serif;color:#484848;background:#f2f2f2;padding:3px 6px;border-radius:5px;vertical-align:middle;overflow-wrap:normal;word-break:normal;white-space:normal}
+  a .image-label{color:#202020}
   .image-label.logo{width:32px;height:32px;padding:0;text-align:center;font:bold 16px/32px Arial,sans-serif}
   .email-image,.image-label.empty{display:none}
   a .image-label.empty{display:inline-block}
@@ -122,22 +122,22 @@ export function readerDocument(html: string | undefined, text: string) {
   blockquote{margin:8px;padding-left:12px;border-left:3px solid #ddd}
   @media(max-width:640px){table{max-width:100%!important}td,th{white-space:normal!important;overflow-wrap:break-word}td[style*="padding:"]{padding-left:10px!important;padding-right:10px!important}td table{width:100%!important}}
   @media(max-width:270px){body{padding:4px}td[style*="padding:"]{padding-left:4px!important;padding-right:4px!important}td,th{overflow-wrap:anywhere}}
-  .data-table{width:100%;border-spacing:0;border:1px solid #dfe3ed;border-radius:12px;margin:20px 0;overflow:hidden;font-size:14px;line-height:1.5;color:#252840;background:white}
+  .data-table{width:100%;border-spacing:0;border:1px solid #dcdcdc;border-radius:12px;margin:20px 0;overflow:hidden;font-size:14px;line-height:1.5;color:#242424;background:white}
   .data-table td,.data-table th{padding:13px 12px!important;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
-  .data-table th{background:#f4f5fb;font-weight:600;color:#535975;font-size:12px}
-  .data-table td{border-top:1px solid #e7e9f2}
-  .data-table a{color:#463ab7;font-weight:600;text-decoration:none}
+  .data-table th{background:#f5f5f5;font-weight:600;color:#535353;font-size:12px}
+  .data-table td{border-top:1px solid #e6e6e6}
+  .data-table a{color:#212121;font-weight:600;text-decoration:underline}
   .data-table a:hover{text-decoration:underline}
   .data-table a:only-child{display:inline-block}
-  .data-table td[data-label="Actions"] a{background:#edeaff;padding:5px 11px;border-radius:7px;font-size:13px}
-  .data-table td[data-label="Updated"]{font-size:13px;color:#545c73}
+  .data-table td[data-label="Actions"] a{background:#ededed;padding:5px 11px;border-radius:7px;font-size:13px}
+  .data-table td[data-label="Updated"]{font-size:13px;color:#545454}
   @media(max-width:550px){
     .data-table,.data-table tbody,.data-table tr{display:block}
     .data-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-    .data-table tr+tr{border-top:2px solid #dfe3ed}
+    .data-table tr+tr{border-top:2px solid #dcdcdc}
     .data-table td{display:grid;grid-template-columns: minmax(76px,32%) minmax(0,1fr);align-items:center;gap:8px;padding:10px 12px!important}
     .data-table td:first-child{border:none}
-    .data-table td:before{content:attr(data-label);font-size:12px;color:#626983;font-weight:600}
+    .data-table td:before{content:attr(data-label);font-size:12px;color:#626262;font-weight:600}
     .data-table td>*{grid-column:2;justify-self:start}
   }
   </style></head><body dir="auto">${imagePlaceholders(formatTables(content))}</body></html>`;

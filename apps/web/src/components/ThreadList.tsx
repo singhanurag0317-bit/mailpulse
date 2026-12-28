@@ -77,7 +77,7 @@ export function ThreadList({
                     onSelectThread(thread);
                   }
                 }}
-                className={`group relative cursor-pointer rounded-[18px] border bg-panel px-3.5 pt-3.5 pb-2.5 transition focus-visible:outline-accent ${
+                className={`group relative cursor-pointer rounded-md border bg-panel px-3.5 pt-3.5 pb-2.5 transition focus-visible:outline-accent ${
                   selected ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-accent'
                 }`}
               >

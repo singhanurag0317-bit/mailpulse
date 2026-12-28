@@ -21,7 +21,7 @@ export function replyAddress(thread: MobileThread): string {
   return valid(thread.fromEmail);
 }
 
-export const accountColors = ['#2563eb', '#0e7490', '#7c3aed', '#047857', '#b45309', '#be185d'];
+export const accountColors = ['#242424', '#585858', '#383838', '#606060', '#494949', '#303030'];
 export function accountColor(id: string): string {
   let hash = 0;
   for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;

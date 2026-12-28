@@ -4,30 +4,30 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #f5f6fc;
+  --bg-canvas: #f5f5f5;
   --bg-panel: #ffffff;
-  --bg-elevated: #eef0fa;
-  --border-line: #dfe2ef;
-  --text-ink: #191b35;
-  --text-muted: #565d78;
-  --accent-soft: #ece9ff;
-  --accent: #5141cd;
-  --control: #8489a6;
+  --bg-elevated: #eeeeee;
+  --border-line: #d6d6d6;
+  --text-ink: #181818;
+  --text-muted: #555555;
+  --accent-soft: #e8e8e8;
+  --accent: #222222;
+  --control: #767676;
   --accent-fg: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: #101124;
-  --bg-panel: #191c33;
-  --bg-elevated: #242744;
-  --border-line: #363954;
-  --text-ink: #f4f4ff;
-  --text-muted: #b5bad5;
-  --accent-soft: #312b61;
-  --accent: #bdb5ff;
-  --accent-fg: #201953;
-  --control: #8489a6;
+  --bg-canvas: #101010;
+  --bg-panel: #1b1b1b;
+  --bg-elevated: #292929;
+  --border-line: #424242;
+  --text-ink: #f5f5f5;
+  --text-muted: #bdbdbd;
+  --accent-soft: #363636;
+  --accent: #f5f5f5;
+  --accent-fg: #161616;
+  --control: #929292;
 }
 
 html,
@@ -45,11 +45,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.28);
+  background: rgba(113, 113, 113, 0.28);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.45);
+  background: rgba(113, 113, 113, 0.45);
 }
 
 .btn-primary {
@@ -99,34 +99,31 @@ body {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 18px;
-  background: #4838bc;
+  border-radius: 6px;
+  background: #242424;
+  border: 1px solid #444;
   color: #fff;
 }
-.mailbox-banner::before, .mailbox-banner::after {
+.mailbox-banner::before {
   content: "";
   position: absolute;
   z-index: -1;
-  width: 190px;
-  height: 190px;
-  right: -52px;
-  top: -65px;
-  border-radius: 50%;
-  border: 18px solid #ffffff17;
+  inset: 0 0 0 60%;
+  background: repeating-linear-gradient(125deg, transparent 0 9px, #ffffff12 9px 10px);
   pointer-events: none;
 }
-.mailbox-banner::after { right: -72px; top: -30px; }
 .mailbox-banner:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 .mail-action {
   @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[13px] font-semibold text-accent;
-  background: var(--accent-soft);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-line);
 }
 .mail-action:hover, .mail-action[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-fg);
 }
-.btn-primary { border-radius: 12px; }
-header .icon-button { border: 0; border-radius: 12px; min-height: 40px; min-width: 36px; }
+.btn-primary { border-radius: 6px; }
+header .icon-button { border: 0; border-radius: 6px; min-height: 40px; min-width: 36px; }
 header button[aria-label="Refresh"] { color: var(--accent); }
 @media (max-width: 639px) {
   header .icon-button { padding: 5px 6px; min-height: 44px; }

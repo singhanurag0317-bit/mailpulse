@@ -7,7 +7,7 @@ export function WorkspaceHeader({ leading, children, actions }: { leading?: Reac
     <header className="flex h-16 shrink-0 items-center gap-1 sm:gap-2 border-b border-line bg-panel px-2 sm:gap-3 sm:px-5">
       {leading}
       <div className="flex shrink-0 items-center gap-1.5">
-        <Mail className="hidden min-[350px]:block h-8 w-8 rounded-[10px] bg-[#5141cd] p-1.5 text-white" aria-hidden="true" />
+        <Mail className="hidden min-[350px]:block h-8 w-8 rounded-md bg-[#222222] p-1.5 text-white" aria-hidden="true" />
         <span className="text-[17px] min-[380px]:text-[21px] font-extrabold tracking-tight text-ink">MailPulse</span>
       </div>
       <div className="flex min-w-0 flex-1 items-center justify-center">{children}</div>
