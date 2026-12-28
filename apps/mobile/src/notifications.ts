@@ -21,7 +21,7 @@ export async function setupAndroidPushNotifications(): Promise<string> {
     name: 'New mail',
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 100, 200],
-    lightColor: '#22d3ee',
+    lightColor: '#ffffff',
   });
 
   const { status: existing } = await Notifications.getPermissionsAsync();

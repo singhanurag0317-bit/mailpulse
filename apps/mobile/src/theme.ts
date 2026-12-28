@@ -25,8 +25,8 @@ export const lightColors: ThemeColors = {
   accentText: '#ffffff',
   control: '#767676',
   accentSoft: '#e8e8e8',
-  danger: '#b91c1c',
-  success: '#166534',
+  danger: '#181818',
+  success: '#333333',
   overlay: 'rgba(0, 0, 0, 0.35)',
 };
 
@@ -41,8 +41,8 @@ export const darkColors: ThemeColors = {
   accentText: '#161616',
   control: '#929292',
   accentSoft: '#363636',
-  danger: '#fca5a5',
-  success: '#86efac',
+  danger: '#ffffff',
+  success: '#eeeeee',
   overlay: 'rgba(0, 0, 0, 0.6)',
 };
 

@@ -124,6 +124,8 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [needsKey, setNeedsKey] = useState(false);
   const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [showKey, setShowKey] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const [accounts, setAccounts] = useState<MobileAccount[]>([]);
@@ -312,25 +314,40 @@ export default function App() {
   };
 
   const handleUnlock = async () => {
-    if (!accessKeyInput.trim()) return;
-    setRuntimeAccessKey(accessKeyInput.trim());
-    setAuthError('');
-    const data = await fetchDashboard('unified');
-    if (data.needsKey) {
-      setAuthError('Invalid access key');
+    if (unlocking) return;
+    if (!accessKeyInput.trim()) {
+      setAuthError('Enter your access key to continue.');
       return;
     }
-    if (!data.connected) { setAuthError('Could not reach MailPulse. Try again.'); return; }
-    setOffline(false); setConnected(data.connected);
-    setNeedsKey(false);
-    setAccounts(data.accounts);
-    setInboxThreads(data.threads);
-    setThreads(data.threads);
-    setLoadedKey('');
-    setReminders(data.reminders);
-    setRules(data.rules);
-    if (data.accounts[0]) setFromAccountId(data.accounts[0].id);
-    setAccessKeyInput('');
+    setShowKey(false);
+    setUnlocking(true);
+    setAuthError('');
+    setRuntimeAccessKey(accessKeyInput.trim());
+    try {
+      const data = await fetchDashboard('unified');
+      if (!data.connected) {
+        setRuntimeAccessKey('');
+        setAuthError(data.needsKey
+          ? 'Incorrect access key. Check for extra spaces or missing characters.'
+          : 'Can’t reach MailPulse. Check your connection and try again.');
+        return;
+      }
+      setOffline(false); setConnected(data.connected);
+      setNeedsKey(false);
+      setAccounts(data.accounts);
+      setInboxThreads(data.threads);
+      setThreads(data.threads);
+      setLoadedKey('');
+      setReminders(data.reminders);
+      setRules(data.rules);
+      if (data.accounts[0]) setFromAccountId(data.accounts[0].id);
+      setAccessKeyInput('');
+    } catch {
+      setRuntimeAccessKey('');
+      setAuthError('Can’t reach MailPulse. Check your connection and try again.');
+    } finally {
+      setUnlocking(false);
+    }
   };
 
   const handleLock = () => {
@@ -682,31 +699,33 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.root}>
-        <StatusBar style={darkMode ? 'light' : 'dark'} />
+      <SafeAreaView style={styles.root} edges={['left','right','bottom']}>
+        <StatusBar style="light" backgroundColor="#101010" />
+        <SafeAreaView edges={['top']} style={styles.mast}>
 
-        <View style={styles.header}>
+        <View style={[styles.header,styles.mast]}>
           {connected && (
             <Pressable accessibilityRole="button" accessibilityLabel="Open navigation" style={styles.toolButton} onPress={openDrawer}>
-              <Icon name="menu" size={21} color={c.ink}/>
+              <Icon name="menu" size={21} color="#ffffff"/>
               <Text style={styles.toolText}>Menu</Text>
             </Pressable>
           )}
-          <View style={styles.logo}><Icon name="mail" size={19} color="#ffffff"/></View>
-          <Text style={[styles.brand,{flex:1, marginHorizontal:6}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
+          <View style={styles.logo}><Icon name="mail" size={19} color="#111111"/></View>
+          <Text style={[styles.brand,{color:"#ffffff",flex:1, marginHorizontal:6}]} adjustsFontSizeToFit numberOfLines={1}>MailPulse</Text>
           {connected && (
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh Gmail" accessibilityState={{busy:syncing}}
               style={styles.toolButton} disabled={syncing} onPress={() => void handleSync()}>
-              {syncing ? <ActivityIndicator size="small" color={c.accent}/> : <Icon name="refresh-cw" size={20} color={c.accent}/>}
-              <Text style={[styles.toolText,{color:c.accent}]}>{syncing ? 'Syncing' : 'Refresh'}</Text>
+              {syncing ? <ActivityIndicator size="small" color="#ffffff"/> : <Icon name="refresh-cw" size={20} color="#ffffff"/>}
+              <Text style={styles.toolText}>{syncing ? 'Syncing' : 'Refresh'}</Text>
             </Pressable>
           )}
           <Pressable accessibilityRole="button" accessibilityLabel={darkMode ? 'Use light mode' : 'Use dark mode'}
             style={[styles.toolButton,{marginLeft:8}]} onPress={() => setDarkMode(v=>!v)}>
-            <Icon name={darkMode ? 'sun' : 'moon'} size={20} color={c.ink}/>
+            <Icon name={darkMode ? 'sun' : 'moon'} size={20} color="#ffffff"/>
             <Text style={styles.toolText}>{darkMode ? 'Light' : 'Dark'}</Text>
           </Pressable>
         </View>
+        </SafeAreaView>
         {offline && connected && <Text style={{padding:8, color:c.danger}}>Connection lost. Refresh to retry.</Text>}
 
         {/* Main Content */}
@@ -716,46 +735,56 @@ export default function App() {
             <Text accessibilityLiveRegion="polite" style={[styles.emptyDesc,{marginTop:12}]}>Opening MailPulse…</Text>
           </View>
         ) : !connected ? (
-          <View style={styles.emptyWrap}>
-            <View style={styles.emptyCard}>
-              <View style={[styles.rowCenter, { gap: 8, marginBottom: 4 }]}>
-                <Icon name="lock" size={18} color={c.ink} />
-                <Text style={styles.emptyTitle}>
-                  {needsKey ? 'Unlock MailPulse' : 'Unable to reach MailPulse'}
-                </Text>
+          <ScrollView style={styles.mast} contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+            <View style={styles.hero} accessible={false} pointerEvents="none">
+              <View style={styles.ribbon}/>
+              <View style={[styles.ribbon, {top:'40%',transform:[{rotate:'-18deg'}]}]}/>
+              <View style={styles.seal}>
+                <Icon name="mail" size={49} color="#ffffff"/>
+                <View style={styles.badge}><Icon name="lock" size={18} color="#111111"/></View>
               </View>
-              <Text style={styles.emptyDesc}>
-                {needsKey
-                  ? 'Enter your MailPulse access key to open your Gmail accounts.'
-                  : 'Check your internet connection and try again.'}
+            </View>
+            <View style={styles.unlockPane}>
+              <Text accessibilityRole="header" style={styles.unlockHeading}>
+                {needsKey ? 'Unlock MailPulse' : 'Unable to reach MailPulse'}
               </Text>
-              {needsKey && (
-                <View style={{ marginTop: 14, gap: 10 }}>
-                  <TextInput
-                    secureTextEntry
-                    placeholder="Access key"
-                    placeholderTextColor={c.muted}
-                    value={accessKeyInput}
-                    onChangeText={setAccessKeyInput}
-                    onSubmitEditing={() => void handleUnlock()}
-                    style={styles.input}
-                  />
-                  {authError ? <Text style={styles.meta}>{authError}</Text> : null}
-                  <Pressable style={styles.primaryBtnFull} onPress={() => void handleUnlock()}>
-                    <Text style={styles.primaryBtnText}>Unlock</Text>
+              <Text style={styles.unlockHint}>
+                {needsKey ? 'Enter your access key to open your connected inboxes.' : 'Check your internet connection and try again.'}
+              </Text>
+              {needsKey ? (
+                <>
+                  <Text style={styles.keyLabel}>Access key</Text>
+                  <View style={[styles.keyField,!!authError && {borderWidth:2,borderColor:c.ink}]}>
+                    <Icon name="lock" size={18} color={c.muted}/>
+                    <TextInput
+                      accessibilityLabel="Access key" placeholder="Enter access key" placeholderTextColor={c.muted}
+                      secureTextEntry={!showKey} editable={!unlocking} autoCapitalize="none" autoCorrect={false}
+                      value={accessKeyInput} onChangeText={value => { setAccessKeyInput(value); setAuthError(''); }}
+                      onSubmitEditing={() => void handleUnlock()} style={{flex:1,color:c.ink,fontSize:16,minHeight:50}}
+                    />
+                    <Pressable accessibilityRole="button" accessibilityLabel={showKey ? 'Hide access key' : 'Show access key'}
+                      disabled={unlocking} onPress={() => setShowKey(v => !v)} style={styles.revealKey}>
+                      <Text style={styles.keyLabel}>{showKey ? 'Hide' : 'Show'}</Text>
+                    </Pressable>
+                  </View>
+                  {!!authError && <View style={styles.errorRow}>
+                    <Icon name="x-circle" size={18} color={c.ink}/>
+                    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorMessage}>{authError}</Text>
+                  </View>}
+                  <Pressable accessibilityRole="button" disabled={unlocking} accessibilityState={{busy:unlocking}}
+                    style={styles.unlockButton} onPress={() => void handleUnlock()}>
+                    {unlocking && <ActivityIndicator color={c.accentText}/>}
+                    <Text style={styles.primaryBtnText}>{unlocking ? 'Checking key…' : authError && accessKeyInput.trim() ? 'Try again' : 'Unlock inbox'}</Text>
                   </Pressable>
-                </View>
-              )}
-              {!needsKey && (
-                <Pressable
-                  style={[styles.secondaryBtn, { marginTop: 14, alignSelf: 'flex-start' }]}
-                  onPress={() => void checkAccess()}
-                >
-                  <Text style={styles.secondaryBtnText}>Retry connection</Text>
+                  <Text style={styles.keyHelp}>Your MailPulse key is separate from Gmail.</Text>
+                </>
+              ) : (
+                <Pressable accessibilityRole="button" style={styles.primaryBtnFull} onPress={() => void checkAccess()}>
+                  <Text style={styles.primaryBtnText}>Retry connection</Text>
                 </Pressable>
               )}
             </View>
-          </View>
+          </ScrollView>
         ) : activeView === 'applications' ? (
           <ApplicationsPanel c={c} candidate={candidate} clear={() => setCandidate(null)}
             followUp={title => { setRemTitle(title); switchView('reminders'); }}/>
@@ -905,18 +934,16 @@ export default function App() {
         ) : (
           <View style={{ flex: 1 }}>
             <View style={{paddingHorizontal:16,paddingTop:12,gap:10,backgroundColor:c.canvas}}>
+              <View style={styles.inboxCap} pointerEvents="none"/>
               <View style={styles.rowBetween}>
-                <Text style={styles.viewTitle}>{VIEW_TITLES[activeView]}</Text>
-                <Pressable style={[styles.primaryBtn,styles.rowCenter,{gap:6}]} onPress={() => openCompose()} disabled={!accounts.length}>
-                  <Icon name="edit" size={17} color={c.accentText}/><Text style={styles.primaryBtnText}>Compose</Text>
+                <Text style={[styles.viewTitle,{color:'#fff'}]}>{VIEW_TITLES[activeView]}</Text>
+                <Pressable style={[styles.primaryBtn,styles.composeButton,styles.rowCenter,{gap:6}]} onPress={() => openCompose()} disabled={!accounts.length}>
+                  <Icon name="edit" size={17} color="#111111"/><Text style={[styles.primaryBtnText,{color:'#111'}]}>Compose</Text>
                 </Pressable>
               </View>
               <Pressable accessibilityRole="button" accessibilityHint="Switch mailbox" onPress={() => setPicker(true)} style={styles.mailbox}>
-                <View pointerEvents="none" style={styles.hatching}>
-                  {Array.from({ length: 18 }, (_, index) => (
-                    <View key={index} style={styles.stripe} />
-                  ))}
-                </View>
+                <View pointerEvents="none" style={styles.mailArc}/>
+                <View pointerEvents="none" style={[styles.mailArc,{top:8,right:-75}]}/>
                 <View style={styles.mailboxIcon}><Icon name={selectedAccount ? 'mail':'layers'} size={20} color="#ffffff"/></View>
                 <View style={{flex:1}}>
                   <Text style={styles.mailboxTitle}>{selectedAccount?.email || 'All accounts · ' + accounts.length}</Text>
@@ -1025,7 +1052,7 @@ export default function App() {
             const active = id===activeView;
             const color = active ? c.accent : c.muted;
             return <Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:active}} onPress={()=>switchView(id)}
-              style={{flex:1,alignItems:'center',paddingVertical:8,marginVertical:5,marginHorizontal:2,borderRadius: 6,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
+              style={{flex:1,alignItems:'center',paddingVertical:8,marginVertical:5,marginHorizontal:2,borderRadius: 12,gap:4,backgroundColor:active?c.accentSoft:c.panel}}>
               <Icon name={tab.icon} color={color} size={21}/><Text style={{color,fontSize:11,fontWeight:'600'}}>{tab.label}</Text>
             </Pressable>;
           })}
@@ -1780,7 +1807,15 @@ export default function App() {
   );
 }
 
+// RN 0.76 supports CSS gradients on Android ahead of the TypeScript declaration.
+// The solid background remains available when gradients are unsupported.
+function sheen(from: string, to: string) {
+  return { backgroundColor: to, experimental_backgroundImage: 'linear-gradient(165deg, '+from+', '+to+')' };
+}
+
 function makeStyles(c: ThemeColors) {
+  const dark = c === darkColors;
+  const primary = dark ? sheen('#ffffff','#dddddd') : sheen('#373737','#111111');
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: c.canvas },
     header: {
@@ -1794,24 +1829,40 @@ function makeStyles(c: ThemeColors) {
       borderBottomColor: c.line,
     },
     brand: { color: c.ink, fontSize: 21, letterSpacing:-0.7, fontWeight: '800' },
-    logo: {backgroundColor:'#222222',width:31,height:31,borderRadius: 6,marginLeft:7,alignItems:'center',justifyContent:'center'},
-    mailbox: {flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#242424',borderColor:'#444444',borderWidth:1,borderRadius: 6,padding:14,overflow:'hidden'},
-    hatching: {position:'absolute',right:0,top:0,bottom:0,width:'40%',overflow:'hidden',flexDirection:'row',alignItems:'center',gap:11},
-    stripe: {width:1,height:'180%',backgroundColor:'#ffffff12',transform:[{rotate:'35deg'}]},
-    mailboxIcon: {width:36,height:36,borderRadius: 6,alignItems:'center',justifyContent:'center',backgroundColor:'#ffffff24'},
+    mast: {backgroundColor:'#101010',borderBottomWidth:0},
+    logo: {backgroundColor:'#fff',width:31,height:31,borderRadius:10,marginLeft:7,alignItems:'center',justifyContent:'center'},
+    inboxCap: {position:'absolute',top:0,right:0,left:0,height:101,backgroundColor:'#101010'},
+    composeButton: sheen('#ffffff','#e4e4e4'),
+    mailbox: {...sheen('#373737','#151515'),flexDirection:'row',alignItems:'center',gap:10,borderColor:'#444',borderWidth:1,borderRadius:17,padding:14,overflow:'hidden'},
+    mailArc: {position:'absolute',width:174,height:63,top:-23,right:-56,borderRadius:90,transform:[{rotate:'-24deg'}],borderWidth:1,borderColor:'#ffffff33',...sheen('#ffffff03','#ffffff23')},
+    hero:{height:235,alignItems:'center',justifyContent:'center',overflow:'hidden'},
+    ribbon:{position:'absolute',top:21,width:'145%',height:128,borderRadius:130,transform:[{rotate:'-24deg'}],borderColor:'#ffffff55',borderWidth:1,...sheen('#ffffff04','#ffffff32')},
+    seal:{...sheen('#555555','#202020'),width:94,height:94,borderRadius:28,borderWidth:1,borderColor:'#ffffff88',alignItems:'center',justifyContent:'center'},
+    badge:{position:'absolute',right:-6,bottom:-5,width:34,height:34,borderRadius:17,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'},
+    unlockPane:{flexGrow:1,backgroundColor:c.panel,borderTopLeftRadius:32,borderTopRightRadius:32,paddingHorizontal:24,paddingTop:34,paddingBottom:32,borderWidth:1,borderColor:c.line},
+    unlockHeading:{color:c.ink,fontSize:30,fontWeight:'800',letterSpacing:-1},
+    unlockHint:{fontSize:15,lineHeight:22,color:c.muted,marginTop:9,marginBottom:26},
+    keyLabel:{fontSize:14,fontWeight:'600',color:c.ink},
+    keyField:{flexDirection:'row',alignItems:'center',gap:9,backgroundColor:c.canvas,borderWidth:1,borderColor:c.control,borderRadius:15,paddingLeft:13,minHeight:54,marginTop:8},
+    revealKey:{minHeight:48,justifyContent:'center',paddingHorizontal:12},
+    errorRow:{flexDirection:'row',gap:8,marginTop:10},
+    errorMessage:{color:c.ink,fontSize:14,lineHeight:20,fontWeight:'600',flex:1},
+    unlockButton:{...primary,flexDirection:'row',gap:10,minHeight:53,padding:12,marginTop:20,borderRadius:15,alignItems:'center',justifyContent:'center'},
+    keyHelp:{textAlign:'center',marginTop:'auto',paddingTop:38,fontSize:12,color:c.muted},
+    mailboxIcon: {width:36,height:36,borderRadius: 12,alignItems:'center',justifyContent:'center',backgroundColor:'#ffffff24'},
     mailboxTitle: {fontSize:16,fontWeight:'700',color:'#ffffff'},
     syncText: {fontSize:12,color:'#ededed',marginTop:3},
     filters: {flexDirection:'row',borderBottomWidth:1,borderBottomColor:c.line},
     filter: {flex:1,minHeight:44,borderBottomWidth:3,borderBottomColor:'transparent',alignItems:'center',justifyContent:'center'},
     avatar: {height:38,width:38,borderRadius:19,alignItems:'center',justifyContent:'center'},
     recipient: {color:c.accent,fontSize:13,fontWeight:'600',marginTop:2},
-    quickAction: {flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,minHeight:44,paddingHorizontal:10,borderRadius: 6,backgroundColor:c.panel,borderWidth:1,borderColor:c.line},
+    quickAction: {flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,minHeight:44,paddingHorizontal:10,borderRadius: 12,backgroundColor:c.panel,borderWidth:1,borderColor:c.line},
     actionText: {color:c.accent,fontWeight:'600',fontSize:13},
-    toolText: {fontSize:11,fontWeight:'600',color:c.ink},
-    toolButton: {minWidth:44,minHeight:46,paddingVertical:5,paddingHorizontal:7,gap:3,alignItems:'center',justifyContent:'center',borderRadius: 6,backgroundColor:c.elevated},
+    toolText: {fontSize:11,fontWeight:'600',color:'#fff'},
+    toolButton: {minWidth:44,minHeight:46,paddingVertical:5,paddingHorizontal:7,gap:3,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:'#ffffff0d',borderWidth:1,borderColor:'#ffffff22'},
     address: {color:c.accent,fontSize:15,fontWeight:'700',flexShrink:1},
-    accountBar: {flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius: 6,backgroundColor:c.accentSoft,borderWidth:1,borderColor:c.accent},
-    searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:46,borderRadius: 6,borderWidth:1,borderColor:c.line,backgroundColor:c.panel},
+    accountBar: {flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius: 12,backgroundColor:c.accentSoft,borderWidth:1,borderColor:c.accent},
+    searchBar: {flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:12,minHeight:46,borderRadius: 12,borderWidth:1,borderColor:c.line,backgroundColor:c.panel},
     searchInput: { flex: 1, color: c.ink, fontSize: 16, paddingVertical: 2 },
     listHeader: {
       flexDirection: 'row',
@@ -1842,17 +1893,17 @@ function makeStyles(c: ThemeColors) {
     },
     filterPillText: { color: c.ink, fontSize: 11, fontWeight: '500' },
     primaryBtn: {
-      backgroundColor: c.accent,
+      ...primary,
       paddingHorizontal: 12,
       paddingVertical: 7,
-      borderRadius: 6,
+      borderRadius: 12,
       minHeight: 44, justifyContent:'center',alignItems:'center',
     },
     primaryBtnFull: {
-      backgroundColor: c.accent,
+      ...primary,
       paddingHorizontal: 14,
       paddingVertical: 10,
-      borderRadius: 6,
+      borderRadius: 12,
       alignItems: 'center',
       minHeight: 44, justifyContent:'center',
     },
@@ -1863,7 +1914,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.panel,
       paddingHorizontal: 10,
       paddingVertical: 6,
-      borderRadius: 6,
+      borderRadius: 12,
       alignSelf: 'flex-start',
       minHeight: 44, justifyContent:'center',alignItems:'center',
     },
@@ -1873,7 +1924,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.panel,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 6,
+      borderRadius: 12,
       padding: 20,
       width: '100%',
     },
@@ -1887,11 +1938,11 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.panel,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 6,
+      borderRadius: 12,
       padding: 13,
     },
     threadRow: {
-      backgroundColor:c.panel, borderWidth:1, borderColor:c.line, borderRadius: 6,
+      backgroundColor:c.panel, borderWidth:1, borderColor:c.line, borderRadius: 16,
       paddingHorizontal:14, paddingTop:14, paddingBottom:10,
     },
     threadFooter: {
@@ -1945,7 +1996,7 @@ function makeStyles(c: ThemeColors) {
     },
     eventInner: {
       backgroundColor: c.elevated,
-      borderRadius: 6,
+      borderRadius: 12,
       padding: 10,
     },
     attSection: {
@@ -1961,7 +2012,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.elevated,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 6,
+      borderRadius: 12,
       paddingHorizontal: 10,
       paddingVertical: 8,
     },
@@ -1969,7 +2020,7 @@ function makeStyles(c: ThemeColors) {
       backgroundColor: c.canvas,
       borderWidth: 1,
       borderColor: c.line,
-      borderRadius: 6,
+      borderRadius: 12,
       color: c.ink,
       paddingHorizontal: 12,
       paddingVertical: 10,
@@ -2015,7 +2066,7 @@ function makeStyles(c: ThemeColors) {
       gap: 12,
       paddingHorizontal: 12,
       paddingVertical: 10,
-      borderRadius: 6,
+      borderRadius: 12,
       marginVertical: 1,
       minHeight: 44,
     },

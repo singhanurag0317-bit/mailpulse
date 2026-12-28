@@ -138,7 +138,7 @@ export function ReadingPane({
                 {([3,24,72,168]).map((h,i)=><button key={h} onClick={()=>handleSnooze(h)}>{['In 3 hours','In 1 day','In 3 days','Next week'][i]}</button>)}
               </div>
             </details>
-            <button className="text-red-600 dark:text-red-400" onClick={()=>onAction(thread.id,{action:'trash'})}>
+            <button className="font-semibold text-ink underline underline-offset-4" onClick={()=>onAction(thread.id,{action:'trash'})}>
               <Trash2 size={16}/> Move to trash
             </button>
           </div>

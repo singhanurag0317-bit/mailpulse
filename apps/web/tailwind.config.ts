@@ -5,7 +5,7 @@ const config: Config = {
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      borderRadius: { lg: '6px', xl: '6px', '2xl': '8px' },
+      borderRadius: { lg: '10px', xl: '12px', '2xl': '16px' },
       fontFamily: {
         sans: ['var(--font-inter)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['var(--font-jetbrains-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],

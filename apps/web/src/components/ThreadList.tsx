@@ -28,7 +28,7 @@ export function ThreadList({
   onOpenAccounts,
 }: ThreadListProps) {
   return (
-    <section className="flex h-full w-full min-w-0 flex-col border-r border-line bg-canvas lg:w-[400px] xl:w-[460px] shrink-0">
+    <section className="mail-list flex h-full w-full min-w-0 flex-col border-r border-line bg-canvas lg:w-[400px] xl:w-[460px] shrink-0">
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <h2 className="min-w-0 text-[32px] tracking-tight leading-tight font-extrabold">{title}</h2>
         <button onClick={onCompose} disabled={!hasAccounts} className="btn-primary flex items-center gap-1 rounded-lg px-3 min-h-11 text-sm font-semibold disabled:opacity-50 md:hidden">
@@ -77,7 +77,7 @@ export function ThreadList({
                     onSelectThread(thread);
                   }
                 }}
-                className={`group relative cursor-pointer rounded-md border bg-panel px-3.5 pt-3.5 pb-2.5 transition focus-visible:outline-accent ${
+                className={`mail-card group relative cursor-pointer rounded-2xl border bg-panel px-3.5 pt-3.5 pb-2.5 transition focus-visible:outline-accent ${
                   selected ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-accent'
                 }`}
               >
