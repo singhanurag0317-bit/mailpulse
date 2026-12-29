@@ -67,35 +67,20 @@ export function RulesDrawer({
             onSubmit={handleAdd}
             className="space-y-2.5 rounded-xl border border-line bg-panel p-3.5"
           >
-            <div className="text-xs font-medium">Add a rule</div>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={type}
-                onChange={(e) => setType(e.target.value as RuleType)}
-                className="rounded-md border border-line bg-panel px-2 py-1.5 text-xs outline-none focus:border-ink/40"
-              >
-                <option value="vip_sender">VIP sender email</option>
-                <option value="vip_domain">VIP domain</option>
-                <option value="keyword">Keywords (| separated)</option>
-              </select>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as EmailCategory)}
-                className="rounded-md border border-line bg-panel px-2 py-1.5 text-xs outline-none focus:border-ink/40"
-              >
-                <option value="INTERVIEW">Interview</option>
-                <option value="JOB">Job</option>
-                <option value="WORK">Work</option>
-                <option value="CLIENT">Client</option>
-                <option value="SECURITY">Security</option>
-                <option value="FINANCE">Billing</option>
-              </select>
+            <div className="text-base font-medium">Add a rule</div>
+            <div className="rule-options" role="group" aria-label="Rule type">
+              {([['vip_sender','VIP email'], ['vip_domain','VIP domain'], ['keyword','Keywords']] as const).map(([id, name]) =>
+                <button type="button" key={id} aria-pressed={type === id} onClick={() => setType(id)}>{name}</button>)}
+            </div>
+            <div className="rule-options" role="group" aria-label="Category">
+              {([['INTERVIEW','Interview'], ['JOB','Job'], ['WORK','Work'], ['CLIENT','Client'], ['SECURITY','Security'], ['FINANCE','Billing']] as const).map(([id, name]) =>
+                <button type="button" key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>{name}</button>)}
             </div>
             <input
               required
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Name (e.g. My Manager)"
+              placeholder="Rule name (e.g. My Manager)"
               className="w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
             />
             <div className="flex gap-2">

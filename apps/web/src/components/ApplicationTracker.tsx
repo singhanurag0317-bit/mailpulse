@@ -136,7 +136,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
   return (
     <section className="tracker-screen min-w-0 flex-1 overflow-y-auto bg-canvas text-ink">
       <div className="mx-auto max-w-5xl space-y-3 p-4 sm:p-8">
-        <header className="flex flex-wrap items-start justify-between gap-3">
+        {!editor && <header className="flex flex-wrap items-start justify-between gap-3">
           <div><h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
             <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice tracker · changes reset on refresh.' : ''}</p></div>
           <div className="flex flex-wrap gap-2">
@@ -144,23 +144,25 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
             {!demo && <button className="rounded-lg border border-line px-3 py-2 text-sm" disabled={loading || busy} onClick={() => void load()}><RefreshCw className="mr-1 inline h-4 w-4" /> Refresh</button>}
             {!!shown.length && <button onClick={exportCsv} disabled={!shown.length} className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"><Download className="mr-1 inline h-4 w-4" /> Share CSV</button>}
           </div>
-        </header>
+        </header>}
         {followUpStatus && <p role="status" className="rounded-lg border border-line bg-panel p-3 text-sm">{followUpStatus}</p>}
         {error && <p role="alert" className="rounded-lg border border-ink font-semibold bg-panel p-3 text-sm">{error}</p>}
         {loading ? <p role="status" className="text-muted">Loading applications…</p> : loadFailed ? null : <>
+          {!editor && <>
             <div className="my-3 flex flex-wrap gap-2">
               <label className="min-w-[180px] flex-1"><span className="sr-only">Search applications</span><input className={field} placeholder="Search company, role or status" value={search} onChange={e => setSearch(e.target.value)} /></label>
               <label><span className="sr-only">Filter status</span><select className={field} value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option>All</option>{APPLICATION_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
             </div>
-          <p className="text-sm text-muted">{shown.length} applications · All accounts</p>
+          <p className="text-sm text-muted">{shown.length} {shown.length === 1 ? 'application' : 'applications'} · All accounts</p>
           <details><summary className="cursor-pointer text-sm text-muted">Application overview</summary>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[['Tracked', records.length], ['Assessments', records.filter(r => r.status === 'Assessment').length], ['Interviews', records.filter(r => r.status === 'Interview').length], ['Offers', records.filter(r => r.status === 'Offer' || r.status === 'Accepted').length]].map(([label, count]) =>
               <div key={label} className="rounded-xl border border-line bg-panel p-4"><div className="text-xs font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div></div>)}
           </div>
           </details>
+          </>}
           {editor && <form onSubmit={save} className="space-y-4 rounded-xl border border-line bg-panel p-4 sm:p-5">
-            <h2 className="text-lg font-semibold">{editor.record ? 'Edit application' : 'Confirm application details'}</h2>
+            <h1>{editor.record ? 'Edit application' : editor.candidate ? 'Confirm application details' : 'New application'}</h1>
             {editor.candidate && <div className="rounded-lg bg-elevated p-3 text-sm"><p className="font-medium">{editor.candidate.subject}</p>
               <p className="mt-1 text-muted">Matched: “{editor.candidate.evidence}” · {editor.candidate.action}</p>
               <p className="mt-1 font-medium">Verify the source before saving. The suggested status is not a confirmed result.</p></div>}
@@ -177,6 +179,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
               <button type="button" disabled={busy} onClick={() => setEditor(null)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancel</button>
             </div>
           </form>}
+          {!editor && <>
           <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
             <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
             {pending.length === 0 ? <p className="mt-3 text-sm text-muted">No untracked signals in these messages.</p> : <ul className="mt-3 space-y-2">
@@ -193,7 +196,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
             {shown.length === 0 ? <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">No matching applications.</p> : <ul className="space-y-2">
               {shown.map(r => <li key={r.id} className="rounded-xl border border-line bg-panel p-4">
                 <div className="flex flex-wrap justify-between gap-3">
-                  <div><p className="font-semibold">{r.company}</p><p className="text-sm text-muted">{r.role}</p><p className="mt-1 text-sm font-medium">{r.status}</p></div>
+                  <div><p className="break-all text-[19px] font-bold">{r.company}</p><p className="break-all text-sm text-muted">{r.role}</p><p className="mt-1 text-sm font-medium">{r.status}</p></div>
                   <div className="flex items-start gap-2"><button disabled={busy} className="rounded-md border border-line px-3 py-2 text-xs" onClick={() => begin(undefined, r)}>Edit</button><button aria-label={'Delete ' + r.company} disabled={busy} onClick={() => void remove(r)} className="rounded-md border border-line p-2"><Trash2 className="h-4 w-4" /></button></div>
                 </div>
                 {r.notes && <p className="mt-2 whitespace-pre-wrap text-sm">{r.notes}</p>}
@@ -204,13 +207,14 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
                     <button disabled={followUpBusy} type="submit" className="btn-primary rounded-lg px-3 py-2 text-sm disabled:opacity-50">{followUpBusy ? 'Saving…' : 'Save reminder'}</button>
                     <button disabled={followUpBusy} type="button" onClick={() => { setFollowUpId(null); setFollowUpDate(''); }} className="btn-secondary">Cancel</button>
                   </form> : <button disabled={followUpBusy} type="button" className="btn-secondary inline-flex items-center gap-2 px-3 py-1.5 text-xs" onClick={() => { setFollowUpId(r.id); setFollowUpDate(''); setFollowUpStatus(''); }}>
-                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Add follow-up
+                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Follow up
                   </button>}
                 </div>}
                 <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer font-medium">Status history ({r.history.length})</summary><ol className="mt-2 space-y-1">{r.history.map((h, i) => <li key={i}>{h.status} · {new Date(h.at).toLocaleString()}</li>)}</ol></details>
               </li>)}
             </ul>}
           </div>
+          </>}
         </>}
       </div>
     </section>

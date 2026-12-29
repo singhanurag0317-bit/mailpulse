@@ -268,3 +268,6 @@ body {
 .reminder-screen button[aria-pressed] {border-radius:999px;font-weight:500}
 .reader-tools details:not([open]) .close-label,.reader-tools details[open] .more-label {display:none}
 .reader-tools .reader-actions button {width:auto}
+.rule-options {display:flex;flex-wrap:wrap;gap:6px}
+.rule-options button {border:1px solid var(--control);border-radius:999px;padding:5px 10px;font-size:14px;font-weight:500;background:var(--bg-canvas);color:var(--text-muted)}
+.rule-options button[aria-pressed=true] {background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}

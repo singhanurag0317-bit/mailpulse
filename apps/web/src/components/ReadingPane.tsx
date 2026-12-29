@@ -115,11 +115,6 @@ export function ReadingPane({
           className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-elevated">
           <Forward size={16}/> Forward
         </button>
-        <button onClick={()=>onAction(thread.id,{action:thread.isStarred?'unstar':'star'})}
-          title={thread.isStarred?'Unstar':'Star'} aria-pressed={thread.isStarred}
-          className="ml-auto hidden rounded-lg p-2 text-accent hover:bg-elevated sm:block">
-          <Star size={18} fill={thread.isStarred?'currentColor':'none'}/>
-        </button>
         <details ref={menu} className="ml-auto" onBlur={e=>{
           if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false;
         }} onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false; e.currentTarget.querySelector('summary')?.focus();}}}>
@@ -131,7 +126,7 @@ export function ReadingPane({
             <button onClick={()=>onAction(thread.id,{action:thread.isArchived?'unarchive':'archive'})}>
               <Archive size={16}/>{thread.isArchived?'Restore':'Archive'}
             </button>
-            <div className="sm:hidden"><button onClick={()=>onAction(thread.id,{action:thread.isStarred?'unstar':'star'})}>
+            <div><button onClick={()=>onAction(thread.id,{action:thread.isStarred?'unstar':'star'})}>
               <Star size={16}/>{thread.isStarred?'Unstar':'Star'}
             </button></div>
             <button onClick={()=>onAction(thread.id,{action:thread.isUnread?'read':'unread'})}>
