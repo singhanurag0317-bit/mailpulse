@@ -167,10 +167,10 @@ export function CommandCenter() {
     const oauth = params.get('oauth');
     if (oauth === 'connected') {
       showToast('Gmail account connected');
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', '/inbox');
     } else if (oauth) {
       showToast(`Google sign-in: ${oauth}`);
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', '/inbox');
     }
   }, [showToast]);
 

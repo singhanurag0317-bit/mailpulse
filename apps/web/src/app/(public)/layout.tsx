@@ -12,7 +12,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
           </a>
           <div className="flex items-center gap-3">
             <ThemeToggle />
-            <a href="/" className="btn-secondary">Open inbox</a>
+            <a href="/inbox" className="btn-secondary">Open inbox</a>
           </div>
         </header>
         <main className="flex-1 py-12 sm:py-16">{children}</main>
