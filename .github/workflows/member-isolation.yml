@@ -1,7 +1,7 @@
 name: Member data isolation
 on:
   pull_request:
-    paths: ['supabase/**', '.github/workflows/member-isolation.yml']
+    paths: ['apps/web/**', 'supabase/**', '.github/workflows/member-isolation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,3 +24,26 @@ jobs:
       - run: psql -X -h localhost -U postgres -f supabase/tests/member_workspace.sql
         env:
           PGPASSWORD: ephemeral
+  member-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm run build
+      - name: Check disabled and active beta with fictional identities
+        run: |
+          python3 -m venv /tmp/qa
+          /tmp/qa/bin/pip install playwright
+          node node_modules/next/dist/bin/next start apps/web -p 3490 -H 127.0.0.1 &
+          export MAILPULSE_MEMBER_BETA=enabled
+          export MAILPULSE_MEMBER_URL=https://sandbox-member.supabase.co
+          export MAILPULSE_MEMBER_PUBLISHABLE_KEY=sb_publishable_test
+          node node_modules/next/dist/bin/next start apps/web -p 3491 -H 127.0.0.1 &
+          sleep 5
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3490/beta)" = 404
+          /tmp/qa/bin/python apps/web/tests/member-browser.py

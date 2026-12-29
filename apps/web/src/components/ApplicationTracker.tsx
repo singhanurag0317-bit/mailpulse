@@ -1,5 +1,6 @@
 'use client';
 
+import type { MemberStore } from '@/lib/member-store';
 import { useCallback, useEffect, useState } from 'react';
 import { APPLICATION_STATUSES, applicationCsv, sameApplication, buildGoogleCalendarUrl, type ApplicationCandidate, type ApplicationRecord, type ApplicationStatus } from '@mailpulse/shared';
 import { CalendarClock, Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
@@ -16,8 +17,8 @@ async function request(path: string, init?: RequestInit) {
   return data;
 }
 
-export function ApplicationTracker({ candidates, demo = false, onOpenThread, onCreateFollowUp }: {
-  candidates: ApplicationCandidate[]; demo?: boolean; onOpenThread?: (id: string) => void;
+export function ApplicationTracker({ member, candidates, demo = false, onOpenThread, onCreateFollowUp }: {
+  member?: MemberStore; candidates: ApplicationCandidate[]; demo?: boolean; onOpenThread?: (id: string) => void;
   onCreateFollowUp?: (data: { title: string; dueAt: string; calendarUrl: string; threadId?: string }) => Promise<boolean>;
 }) {
   const [records, setRecords] = useState<ApplicationRecord[]>([]);
@@ -64,7 +65,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
       const found: ApplicationRecord[] = [];
       let more = true;
       for (let page = 0; more; page++) {
-        const data = await request('/api/applications?page=' + page);
+        const data = member ? await member.list(page) : await request('/api/applications?page=' + page);
         found.push(...data.applications);
         more = data.hasMore;
         if (page === 99 && more) throw new Error('Tracker exceeds the 10,000-record loading limit.');
@@ -74,7 +75,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
       setError(err instanceof Error ? err.message : 'Could not load applications.');
       setLoadFailed(true);
     } finally { setLoading(false); }
-  }, [demo]);
+  }, [demo, member]);
   useEffect(() => { void load(); }, [load]);
 
   const pending = candidates.filter(c => !records.some(r => r.sourceThreadId === c.sourceId));
@@ -105,6 +106,8 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
         saved = { ...draft, status: draft.status, id: previous?.id || crypto.randomUUID(), sourceThreadId: previous?.sourceThreadId || editor.candidate?.sourceId || null,
           evidence: previous?.evidence || editor.candidate?.evidence || null, updatedAt: stamp,
           history: previous?.status === draft.status ? previous.history : [...(previous?.history || []), { status: draft.status, at: stamp }] };
+      } else if (member) {
+        saved = await member.save({...draft, status:draft.status}, editor.record);
       } else {
         const data = await request('/api/applications', {
           method: editor.record ? 'PATCH' : 'POST',
@@ -122,7 +125,8 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
     if (!window.confirm('Delete this tracked application and its status history?')) return;
     setBusy(true); setError('');
     try {
-      if (!demo) await request('/api/applications?' + new URLSearchParams({ id: record.id, updatedAt: record.updatedAt }), { method: 'DELETE' });
+      if (member) await member.remove(record);
+      else if (!demo) await request('/api/applications?' + new URLSearchParams({ id: record.id, updatedAt: record.updatedAt }), { method: 'DELETE' });
       setRecords(prev => prev.filter(r => r.id !== record.id));
       if (editor?.record?.id === record.id) setEditor(null);
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete.'); }
@@ -153,7 +157,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
               <label className="min-w-[180px] flex-1"><span className="sr-only">Search applications</span><input className={field} placeholder="Search company, role or status" value={search} onChange={e => setSearch(e.target.value)} /></label>
               <label><span className="sr-only">Filter status</span><select className={field} value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option>All</option>{APPLICATION_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
             </div>
-          <p className="text-sm text-muted">{shown.length} {shown.length === 1 ? 'application' : 'applications'} · All accounts</p>
+          <p className="text-sm text-muted">{shown.length} {shown.length === 1 ? 'application' : 'applications'}{!member && ' · All accounts'}</p>
           <details><summary className="cursor-pointer text-sm text-muted">Application overview</summary>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[['Tracked', records.length], ['Assessments', records.filter(r => r.status === 'Assessment').length], ['Interviews', records.filter(r => r.status === 'Interview').length], ['Offers', records.filter(r => r.status === 'Offer' || r.status === 'Accepted').length]].map(([label, count]) =>
@@ -180,7 +184,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
             </div>
           </form>}
           {!editor && <>
-          <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
+          {!member && <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
             <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
             {pending.length === 0 ? <p className="mt-3 text-sm text-muted">No untracked signals in these messages.</p> : <ul className="mt-3 space-y-2">
               {pending.map(c => <li key={c.sourceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel p-3">
@@ -189,7 +193,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
                   <button onClick={() => begin(c)} disabled={busy} className="rounded-md border border-line px-3 py-2 text-xs font-semibold">Review</button></div>
               </li>)}
             </ul>}
-          </details>
+          </details>}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Confirmed applications</h2>
             </div>

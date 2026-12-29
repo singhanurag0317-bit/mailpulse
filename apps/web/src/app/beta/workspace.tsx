@@ -1,0 +1,112 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { Calendar, Lock, Mail, SquareCheck } from 'lucide-react';
+import type { ReminderItem } from '@mailpulse/shared';
+import { WorkspaceHeader } from '@/components/WorkspaceHeader';
+import { ApplicationTracker } from '@/components/ApplicationTracker';
+import { RemindersPanel } from '@/components/RemindersPanel';
+import { memberStore } from '@/lib/member-store';
+
+export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:string}) {
+  const ref = useRef<SupabaseClient|null>(null);
+  const [user,setUser] = useState<User|null>(null);
+  const [busy,setBusy] = useState(true);
+  const [failure,setFailure] = useState('');
+  useEffect(() => {
+    const client = ref.current ??= createClient(url,publishableKey,{
+      auth:{flowType:'pkce',storageKey:'mailpulse-member-'+new URL(url).hostname,detectSessionInUrl:true},
+    });
+    let active = true;
+    let revision = 0;
+    const {data:{subscription}} = client.auth.onAuthStateChange((event, session) => {
+      const version = ++revision;
+      if (!session) {
+        setUser(null);
+        setBusy(false);
+        if (event==='INITIAL_SESSION' && new URL(location.href).searchParams.has('error')) {
+          setFailure('Sign-in was cancelled or expired. Try again.');
+          history.replaceState(null,'','/beta');
+        }
+        return;
+      }
+      // Validate identity with Auth before rendering any workspace.
+      setTimeout(async () => {
+        if (!active || revision !== version) return;
+        const {data,error} = await client.auth.getUser(session.access_token);
+        if (!active || revision !== version) return;
+        const valid = !error && data.user?.email_confirmed_at && !data.user.is_anonymous;
+        setUser(valid ? data.user : null);
+        setFailure(valid ? '' : 'Could not verify your account. Sign in again.');
+        setBusy(false);
+      },0);
+    });
+    return () => { active=false; subscription.unsubscribe(); };
+  },[url,publishableKey]);
+  async function signIn() {
+    if (!ref.current) return;
+    setBusy(true);
+    setFailure('');
+    const {error} = await ref.current.auth.signInWithOAuth({
+      provider:'google',options:{redirectTo:location.origin+'/beta', scopes:'openid email profile',queryParams:{prompt:'select_account'}},
+    });
+    if(error){ setFailure('Google sign-in is unavailable. Try again.'); setBusy(false); }
+  }
+  async function signOut() {
+    setUser(null);
+    setBusy(true);
+    const result = await ref.current?.auth.signOut({scope:'local'});
+    if (result?.error) setFailure('Sign-out failed. Reconnect and retry before leaving this device.');
+    setBusy(false);
+  }
+  return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+    <WorkspaceHeader actions={user && <button className="icon-button text-xs" onClick={signOut}>Sign out</button>}/>
+    {user && ref.current ? <Tools key={user.id} client={ref.current} user={user}/> :
+      <main className="unlock-page"><div className="unlock-card">
+        <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>
+        <div className="unlock-pane p-6">
+          <h1 className="text-3xl">Your MailPulse workspace</h1>
+          <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. This beta uses Google for sign-in only. Gmail and phone alerts are still private.</p>
+          {failure && <div role="alert" className="mb-4 text-sm font-semibold">{failure}</div>}
+          <button disabled={busy} onClick={signIn} className="btn-primary w-full">{busy?'Please wait…':'Continue with Google'}</button>
+        </div>
+      </div></main>}
+  </div>;
+}
+
+function Tools({client,user}:{client:SupabaseClient;user:User}) {
+  const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
+  const [tab,setTab] = useState('Tracker');
+  const [items,setItems] = useState<ReminderItem[]>([]);
+  const [failure,setFailure] = useState('');
+  const revision = useRef(0);
+  async function refresh() {
+    const version = ++revision.current;
+    try {
+      const rows = await store.reminders();
+      if (version === revision.current) {setItems(rows);setFailure('');}
+    } catch {if (version === revision.current) setFailure('Unable to refresh reminders.');}
+  }
+  useEffect(()=>{ void refresh(); },[store,tab]);
+  async function save(change:Promise<void>) {
+    try { await change; await refresh(); return true; }
+    catch { setFailure('Could not save that reminder. Refresh and try again.'); return false; }
+  }
+  const add = (item:{title:string;dueAt:string})=>save(store.add(item));
+  return <>
+    <div className="border-b border-line bg-panel px-4 py-2">
+      <div className="break-all text-sm font-bold">{user.email}</div>
+      <span className="text-xs text-muted">Private beta · In-app reminders only</span>
+    </div>
+    {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
+    {tab==='Tracker' ? <ApplicationTracker member={store} candidates={[]} onCreateFollowUp={add}/> :
+      <RemindersPanel member isConnected reminders={items} onCreate={add}
+        onToggle={(id,value)=>save(store.change(id,value))} onDelete={id=>save(store.change(id))}/>}
+    <nav aria-label="Workspace" className="flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]">
+      {(['Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
+        className="m-1 flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)]"
+        onClick={()=>setTab(label)}>{label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
+    </nav>
+  </>;
+}
