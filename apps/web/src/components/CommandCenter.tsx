@@ -1,10 +1,11 @@
 'use client';
 
+import { formatRelativeTime } from '@/lib/format';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, CircleAlert, Eye, EyeOff, KeyRound, Mail, LoaderCircle,
-  Bell, BriefcaseBusiness, Inbox, Star,
+  ArrowRight, CircleAlert, Eye, EyeOff, Mail, LoaderCircle,
+  Bell, SquareCheck, Inbox, Bookmark, Calendar,
   Check,
   Circle,
   Lock,
@@ -687,7 +688,7 @@ export function CommandCenter() {
   const checkedAt = Math.min(...displayed.map(a => Date.parse(a.lastSyncedAt || '')));
   const syncLabel = displayed.some(a => a.syncStatus === 'error') ? 'Sync needs attention'
     : syncing || displayed.some(a => a.syncStatus === 'syncing') ? 'Checking Gmail…'
-    : Number.isFinite(checkedAt) ? 'Last sync · ' + new Date(checkedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : 'Waiting for first sync';
+    : Number.isFinite(checkedAt) ? 'Last sync · ' + formatRelativeTime(new Date(checkedAt).toISOString()) : 'Waiting for first sync';
   if (!loaded && !locked) {
     return <div className="flex h-dvh flex-col bg-canvas text-ink">
       <WorkspaceHeader />
@@ -703,12 +704,12 @@ export function CommandCenter() {
             <div className="unlock-art" aria-hidden="true">
               <span className="glass-seal"><Mail size={49} strokeWidth={1.5}/><Lock size={34}/></span>
             </div>
-            <div className="p-6 sm:p-8">
+            <div className="unlock-pane p-6 sm:p-8">
               <h1 className="text-3xl font-bold tracking-tight">Unlock MailPulse</h1>
               <p className="mt-2 mb-6 text-[15px] text-muted">Enter your access key to open your connected inboxes.</p>
               <label htmlFor="access-key" className="text-sm font-semibold">Access key</label>
               <div className="key-entry mt-2 flex items-center gap-2 rounded-xl border border-[var(--control)] bg-canvas pl-3">
-                <KeyRound size={18} aria-hidden="true"/>
+                <Lock size={18} aria-hidden="true"/>
                 <input id="access-key" type={showKey ? 'text' : 'password'} autoComplete="current-password"
                   placeholder="Enter access key" autoCapitalize="none" spellCheck={false} readOnly={checkingKey}
                   aria-invalid={!!authError} aria-describedby={authError ? 'access-error' : undefined}
@@ -735,10 +736,19 @@ export function CommandCenter() {
     );
   }
 
+  const lockMailbox = async () => {
+    try {
+      const res = await fetch('/api/auth/unlock', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Lock failed');
+      window.location.reload();
+    } catch {
+      showToast('Could not lock MailPulse. Please try again.');
+    }
+  };
   const showSetupScreen = loaded && (mode !== 'live' || accounts.length === 0) && activeView !== 'reminders' && activeView !== 'applications';
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+    <div className={'mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink' + (selectedThread && !['reminders','applications'].includes(activeView) ? ' reading' : '')}>
       <WorkspaceHeader
         leading={<button
           type="button"
@@ -748,7 +758,7 @@ export function CommandCenter() {
           className="icon-button flex-col gap-0.5 px-1.5 py-1 text-[11px] font-semibold md:hidden"
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          <span className="sm:hidden">Menu</span>
+          <span className="md:hidden">Menu</span>
         </button>}
         actions={<>
           <button
@@ -758,43 +768,25 @@ export function CommandCenter() {
             className="icon-button text-accent flex-col sm:flex-row items-center gap-0.5 sm:gap-1 rounded-lg p-1.5 sm:p-2 text-[11px] sm:text-xs font-semibold disabled:opacity-40"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${syncing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <span>{syncing ? 'Syncing' : 'Refresh'}</span>
           </button>
           <button
             onClick={() => setActiveView('reminders')}
             title="Reminders" aria-label="Reminders"
-            className="icon-button hidden sm:inline-flex"
+            className="icon-button hidden md:inline-flex"
           >
             <Bell className="h-[18px] w-[18px]" />
           </button>
           <button
             onClick={() => setAccountsOpen(true)}
             title="Accounts" aria-label="Accounts"
-            className="icon-button hidden sm:inline-flex"
+            className="icon-button hidden md:inline-flex"
           >
             <Users className="h-[18px] w-[18px]" />
           </button>
-          {accessRequired && (
-            <button
-              type="button"
-              title="Lock MailPulse" aria-label="Lock MailPulse"
-              className="icon-button"
-              onClick={async () => {
-                try {
-                  const res = await fetch('/api/auth/unlock', { method: 'DELETE' });
-                  if (!res.ok) throw new Error('Lock failed');
-                  window.location.reload();
-                } catch {
-                  showToast('Could not lock MailPulse. Please try again.');
-                }
-              }}
-            >
-              <Lock className="h-[18px] w-[18px]" />
-            </button>
-          )}
         </>}
       >
-        <div className="mx-auto hidden sm:flex min-w-0 w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
+        <div className="mx-auto hidden md:flex min-w-0 w-full max-w-lg items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 py-2 focus-within:border-ink/35">
           <Search className="h-4 w-4 text-muted" />
           <input
             value={searchQuery}
@@ -818,7 +810,7 @@ export function CommandCenter() {
       {/* Main layout */}
       <div className="relative flex flex-1 overflow-hidden">
         <div className="hidden md:flex">
-          <Sidebar
+          <Sidebar onLock={accessRequired ? lockMailbox : undefined}
             activeView={activeView}
             selectedAccountId={selectedAccountId}
             accounts={accounts}
@@ -843,7 +835,7 @@ export function CommandCenter() {
             onClick={() => setMobileMenuOpen(false)}
           >
             <div onClick={(e) => e.stopPropagation()} className="h-full">
-              <Sidebar
+              <Sidebar onClose={() => setMobileMenuOpen(false)} onLock={accessRequired ? lockMailbox : undefined}
                 activeView={activeView}
                 selectedAccountId={selectedAccountId}
                 accounts={accounts}
@@ -980,11 +972,11 @@ export function CommandCenter() {
                     }}
                     onManage={() => setAccountsOpen(true)}
                   />
-                  <div className="relative sm:hidden">
+                  <div className="relative md:hidden">
                     <Search className="absolute left-3 top-3 h-5 w-5 text-muted"/>
                     <input type="search" aria-label="Search mail" placeholder="Search sender, subject or text"
                       value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}
-                      className="min-h-[46px] w-full rounded-[14px] border border-line bg-panel pl-10 pr-2 text-base"/>
+                      className="min-h-[46px] w-full rounded-xl border border-line bg-panel pl-10 pr-2 text-base placeholder:text-muted"/>
                   </div>
                   <div className="flex border-b border-line">{(['All','Unread','Files'] as const).map(f=>
                     <button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);setSelectedThreadId(null);}}
@@ -1044,13 +1036,13 @@ export function CommandCenter() {
       {loaded && accounts.length > 0 && !selectedThread && !mobileMenuOpen && (
         <nav aria-label="Mailbox shortcuts" className="flex shrink-0 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
           {([
-            ['unified','Inbox',Inbox], ['priority','Important',Star],
-            ['applications','Tracker',BriefcaseBusiness], ['reminders','Reminders',Bell]
+            ['unified','Inbox',Inbox], ['priority','Important',Bookmark],
+            ['applications','Tracker',SquareCheck], ['reminders','Reminders',Calendar]
           ] as const).map(([view,label,Icon])=>(
             <button key={view} aria-current={activeView===view?'page':undefined}
               onClick={()=>{setActiveView(view);setSelectedThreadId(null);setSearchQuery('');setFilter('All');}}
-              className={'mx-0.5 my-1 rounded-2xl flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold '+(activeView===view?'bg-[var(--accent-soft)] text-[var(--accent)]':'text-muted')}>
-              <Icon className="h-5 w-5"/>{label}
+              className={'mx-0.5 my-[5px] rounded-xl flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold '+(activeView===view?'bg-[var(--accent-soft)] text-[var(--accent)]':'text-muted')}>
+              <Icon className="h-[21px] w-[21px]"/>{label}
             </button>
           ))}
         </nav>

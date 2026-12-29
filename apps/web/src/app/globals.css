@@ -150,8 +150,6 @@ body {
   box-shadow:inset 0 1px 1px #ffffff50,0 2px 4px #0001;
 }
 .dark .btn-primary,.mail-list>div:first-child .btn-primary {background:linear-gradient(#fff,#ddd);color:#111}
-.dark .mail-list {background:linear-gradient(145deg,#242424,#101010 74%)}
-.dark .mail-card {background:linear-gradient(135deg,#ffffff0d,#ffffff04),#171717}
 .unlock-page {
   flex:1;
   overflow:auto;
@@ -189,7 +187,84 @@ body {
   .mail-list {background:linear-gradient(#101010 102px,var(--bg-canvas) 102px)}
   .mail-list>div:first-child {color:white}
 }
-@media (max-width:639px) {
-  .workspace-bar .icon-button {padding:5px 6px;min-height:44px;min-width:34px}
-  .workspace-bar button[aria-label="Lock MailPulse"] {min-width:26px;padding-inline:3px;background:transparent}
+
+/* Android workspace dimensions. Desktop keeps its multi-pane layout. */
+:root { --mail-overlay:rgba(0,0,0,.35) }
+.dark { --mail-overlay:rgba(0,0,0,.6) }
+.mail-workspace,.unlock-page {font-family:Roboto,Arial,sans-serif}
+.workspace-bar {background:#101010;border:0;height:65px;font-family:Roboto,Arial,sans-serif}
+.mail-workspace .btn-primary {min-height:44px;border-radius:12px;font-size:15px;font-weight:600}
+.mail-workspace aside .nav-item {min-height:44px;font-size:16px}
+.mail-workspace aside .nav-item svg {width:20px;height:20px}
+.mailbox-banner {background:linear-gradient(#373737,#151515);border-color:#444;line-height:20px;box-shadow:none}
+.mailbox-banner::before,.mailbox-banner::after {
+  width:174px;height:63px;top:-23px;right:-56px;border-radius:90px;
+  border-color:#fff3;background:linear-gradient(#ffffff03,#ffffff23);box-shadow:none
 }
+.mailbox-banner::after {top:8px;right:-75px}
+.mail-action {background:var(--bg-panel);gap:5px;line-height:16px}
+.mail-card {line-height:20px}
+.mail-card .text-base {line-height:20px}
+.mail-card p {line-height:18px}
+.mail-card p.truncate {line-height:20px}
+.mail-list input[type=search] {color:var(--text-ink)}
+.reader-tools>button,.reader-tools>details>summary {
+  min-height:44px;padding:6px 10px;border-radius:12px;gap:6px;font-size:15px
+}
+.reader-tools>button:not(.btn-primary) {border-color:var(--control)}
+.reader-tools>details>summary {width:fit-content;margin-left:auto;color:var(--accent);background:var(--bg-elevated);border:1px solid var(--border-line)}
+.reader-tools>details>summary svg {display:none}
+.reader-tools>details[open] {display:contents}
+.reader-tools>details[open]>summary {display:flex}
+.reader-tools .reader-actions {display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 4px;border:0;border-top:1px solid var(--border-line);border-radius:0;box-shadow:none}
+.reader-actions button,.reader-actions summary {width:auto;min-height:44px;font-size:15px;padding:6px 10px;border:1px solid var(--control);border-radius:12px}
+.reader-actions svg {display:none}
+.reader-tools:has(details[open]) {max-height:60dvh;overflow:auto}
+.workspace-modal,.mail-workspace>.fixed.z-40 {background:var(--mail-overlay)}
+.workspace-modal h3 {font-size:21px;line-height:1.25;font-weight:800;letter-spacing:-.7px}
+.workspace-modal button {min-height:44px}
+.workspace-modal :is(input,select,textarea):not([type=checkbox]),.tracker-screen :is(input,select,textarea):not([type=checkbox]),.reminder-screen input:not([type=checkbox]) {
+  min-height:46px;min-width:0;max-width:100%;border:1px solid var(--border-line);
+  border-radius:12px;padding:10px 12px;color:var(--text-ink);font-size:14px;background:var(--bg-panel)
+}
+.workspace-modal :is(input,textarea)::placeholder {color:var(--text-muted)}
+.tracker-screen h1,.reminder-screen h1 {font-size:30px;line-height:1.25;font-weight:700;letter-spacing:-.8px}
+.reminder-screen h1 {font-size:32px;font-weight:800;letter-spacing:-1px}
+.tracker-screen button,.reminder-screen button {min-height:44px;border-radius:13px;font-size:14px;font-weight:600}
+.tracker-screen :is(input,select,textarea):not([type=checkbox]) {border-color:var(--control);font-size:16px}
+.unlock-art {height:235px}
+.glass-seal {background:linear-gradient(#555,#202020)}
+.unlock-pane h1 {font-weight:800;letter-spacing:-1px}
+.key-entry {border-radius:15px}
+@media(max-width:767px) {
+  .workspace-bar {padding:7px 10px;gap:7px}
+  .workspace-bar>div:last-child {gap:8px}
+  .workspace-bar .icon-button {flex-direction:column;gap:3px;padding:5px 7px;min-height:46px;min-width:44px;font-size:11px;line-height:16px}
+  .workspace-bar .icon-button svg {width:20px;height:20px}
+  .mail-workspace.reading .workspace-bar {display:none}
+  .mail-list {border:0;background:linear-gradient(#101010 101px,var(--bg-canvas) 101px)}
+  .mail-list>div:first-child h2 {letter-spacing:-1px;overflow-wrap:anywhere}
+  .mail-list>div:first-child .btn-primary {background:linear-gradient(#fff,#e4e4e4)}
+  .workspace-modal {padding:0}
+  .workspace-modal> :first-child {height:100%;max-height:100%;max-width:none;border:0;border-radius:0}
+  .workspace-modal>div>div:first-child {position:sticky;top:0;z-index:1}
+  .unlock-page {padding:0;background:#101010}
+  .unlock-card {display:flex;flex-direction:column;min-height:100%;width:100%;border:0;border-radius:0;background:#101010;overflow:visible}
+  .unlock-art {flex:none}
+  .unlock-pane {flex:1;background:var(--bg-panel);padding:34px 24px 32px;border:1px solid var(--border-line);border-radius:32px 32px 0 0}
+  .unlock-pane>p:last-of-type {margin-top:38px}
+}
+@media(max-width:349px) {
+  .workspace-bar {gap:3px;padding-inline:5px}
+  .workspace-bar>div:last-child {gap:4px}
+  .workspace-bar .icon-button {padding-inline:4px}
+  .reader-tools {padding-inline:8px;gap:5px}
+  .reader-tools>button,.reader-tools>details>summary {padding-inline:7px;font-size:14px}
+}
+.mailbox-banner {min-height:71px}
+.mail-card .text-base {line-height:21px}
+.mail-card p:not(.truncate) {margin-top:2px}
+.mail-card p.truncate {margin-top:3px}
+.reminder-screen button[aria-pressed] {border-radius:999px;font-weight:500}
+.reader-tools details:not([open]) .close-label,.reader-tools details[open] .more-label {display:none}
+.reader-tools .reader-actions button {width:auto}

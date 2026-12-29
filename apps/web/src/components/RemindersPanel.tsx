@@ -56,6 +56,7 @@ function ScheduledDeliveryStatus({ connected }: { connected: boolean }) {
 
 export function RemindersPanel({ reminders, isConnected, demo = false, onToggle, onDelete, onCreate }: RemindersPanelProps) {
   const [title, setTitle] = useState('');
+  const [hours, setHours] = useState(24);
   const [dueLocal, setDueLocal] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -64,8 +65,8 @@ export function RemindersPanel({ reminders, isConnected, demo = false, onToggle,
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !dueLocal || creating) return;
-    const dueDate = new Date(dueLocal);
+    if (!title.trim() || (!hours && !dueLocal) || creating) return;
+    const dueDate = hours ? new Date(Date.now() + hours * 3600000) : new Date(dueLocal);
     if (Number.isNaN(dueDate.getTime())) return;
     setCreating(true);
     try {
@@ -92,30 +93,32 @@ export function RemindersPanel({ reminders, isConnected, demo = false, onToggle,
   ];
   const pending = reminders.filter(r => !r.completed).length;
   return (
-    <main className="min-w-0 flex-1 overflow-y-auto bg-canvas p-4 sm:p-8">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">Reminders</h1>
-          <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice reminders · changes reset on refresh. No notifications or email will be sent.' : 'Follow-ups, interviews, and deadlines.'}</p>
+    <main className="reminder-screen min-w-0 flex-1 overflow-y-auto bg-canvas p-4 sm:p-8">
+      <div className="mx-auto max-w-3xl space-y-3">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1>Reminders</h1><span className="text-xs text-muted">{pending} open</span>
         </header>
+        {demo && <p className="text-sm text-muted">Fictional practice reminders · changes reset on refresh. No notifications or email will be sent.</p>}
+        <form onSubmit={handleSubmit} className="space-y-2.5 rounded-xl border border-line bg-panel p-[13px]">
+          <input aria-label="Title" required maxLength={160} value={title} disabled={creating} onChange={e => setTitle(e.target.value)} placeholder="Add a reminder…" className="block w-full" />
+          <div className="flex flex-wrap gap-1.5">
+            {([['In 3h',3],['Tomorrow',24],['In 3 days',72],['Next week',168],['Custom',0]] as const).map(([label, offset]) =>
+              <button type="button" key={label} disabled={creating} aria-pressed={hours === offset} onClick={() => setHours(offset)}
+                className="border border-[var(--control)] bg-canvas px-2.5 text-muted aria-pressed:bg-accent aria-pressed:text-[var(--accent-fg)]">{label}</button>)}
+          </div>
+          {!hours && <label className="block text-xs font-medium">Date and time (local)
+            <input required type="datetime-local" disabled={creating} value={dueLocal} onChange={e => setDueLocal(e.target.value)} className="block w-full" />
+          </label>}
+          <button type="submit" disabled={!title.trim() || !isConnected || creating} className="btn-primary inline-flex w-full items-center justify-center gap-1 disabled:opacity-40">
+            <Plus size={15}/>{creating ? 'Saving…' : 'Add Reminder'}
+          </button>
+        </form>
+        <details><summary className="cursor-pointer py-2 text-sm text-muted">Reminder overview</summary>
         <div className="grid grid-cols-3 gap-3">
           {[[pending, 'Open'], [groups[0].rows.length, 'Due'], [groups[1].rows.length, 'Next 24h']].map(([count, label]) =>
             <div key={label} className="rounded-xl border border-line bg-panel p-4"><div className="text-xs text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div></div>)}
         </div>
-        <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-line bg-panel p-4">
-          <h2 className="text-sm font-semibold">Add a reminder</h2>
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-            <label className="min-w-0 space-y-1 text-xs font-medium">Title
-              <input required maxLength={160} value={title} disabled={creating} onChange={e => setTitle(e.target.value)} placeholder="e.g. Follow up with recruiter" className="block w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm" />
-            </label>
-            <label className="space-y-1 text-xs font-medium">Date and time (local)
-              <input required type="datetime-local" disabled={creating} value={dueLocal} onChange={e => setDueLocal(e.target.value)} className="block w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm" />
-            </label>
-            <button type="submit" disabled={!isConnected || creating} className="btn-primary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-40">
-              <Plus className="h-4 w-4" /> {creating ? 'Saving…' : 'Add'}
-            </button>
-          </div>
-        </form>
+        </details>
         {pending === 0 && <div className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">
           {isConnected ? 'No open reminders. Add one above or save a deadline from an email.' : 'Connect your database and Gmail account to save reminders.'}
         </div>}

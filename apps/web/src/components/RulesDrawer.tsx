@@ -45,9 +45,9 @@ export function RulesDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
-      <div className="flex h-full w-full max-w-md flex-col border-l border-line bg-panel shadow-xl">
-        <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
+    <div className="workspace-modal fixed inset-0 z-50 flex justify-end bg-black/40">
+      <div className="flex h-full w-full max-w-md flex-col border-l border-line bg-canvas shadow-xl">
+        <div className="flex items-center justify-between border-b border-line bg-panel px-2.5 py-[7px]">
           <div>
             <h3 className="text-sm font-semibold">Priority Rules</h3>
             <p className="text-xs text-muted">
@@ -56,7 +56,7 @@ export function RulesDrawer({
           </div>
           <button
             onClick={onClose}
-            className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded p-1 text-muted hover:bg-elevated hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -65,7 +65,7 @@ export function RulesDrawer({
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
           <form
             onSubmit={handleAdd}
-            className="space-y-2.5 rounded-lg border border-line bg-canvas p-3.5"
+            className="space-y-2.5 rounded-xl border border-line bg-panel p-3.5"
           >
             <div className="text-xs font-medium">Add a rule</div>
             <div className="grid grid-cols-2 gap-2">
@@ -139,7 +139,7 @@ export function RulesDrawer({
             {rules.map((rule) => (
               <div
                 key={rule.id}
-                className="flex items-start justify-between gap-2 rounded-lg border border-line bg-canvas p-3"
+                className="flex items-start justify-between gap-2 rounded-xl border border-line bg-panel p-3"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -159,7 +159,7 @@ export function RulesDrawer({
                   <button
                     onClick={() => onDeleteRule(rule.id)}
                     title="Delete rule"
-                    className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded p-1 text-muted hover:bg-elevated hover:text-ink"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

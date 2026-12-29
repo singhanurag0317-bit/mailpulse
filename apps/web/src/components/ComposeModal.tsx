@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Send, X } from 'lucide-react';
 import { ComposePayload, EmailAccount } from '@mailpulse/shared';
 
 interface ComposeModalProps {
@@ -58,94 +57,27 @@ export function ComposeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-xl rounded-xl border border-line bg-panel shadow-xl">
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h3 className="text-sm font-semibold">
-            {initial?.threadId ? 'Reply' : 'New Message'}
-          </h3>
-          <button
-            onClick={onClose}
-            className="rounded p-1 text-muted hover:bg-elevated hover:text-ink"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <div className="workspace-modal fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <form onSubmit={handleSubmit} aria-label="Compose email" className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-xl">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-2.5 py-[7px]">
+          <button type="button" className="min-h-11 text-[13px] text-muted" onClick={onClose}>Cancel</button>
+          <h3>{initial?.threadId ? 'Reply' : 'New Message'}</h3>
+          <button type="submit" disabled={sending || !accounts.length} className="btn-primary px-3 disabled:opacity-40">{sending ? 'Sending…' : 'Send'}</button>
+        </header>
+        <div className="flex flex-col gap-3 overflow-y-auto p-3.5 pb-8">
+          <div className="text-[15px] font-semibold text-muted">From</div>
+          <div className="break-all text-[15px] font-bold">{accounts.find(a => a.id === accountId)?.email}</div>
+          <div role="group" aria-label="From" className="flex flex-wrap gap-1.5">
+            {accounts.map(a => <button type="button" key={a.id} aria-pressed={accountId === a.id}
+              disabled={sending || !!initial?.threadId} onClick={() => setAccountId(a.id)}
+              className="min-h-11 max-w-full break-all rounded-full border border-[var(--control)] px-2.5 py-1 text-sm font-medium text-muted aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-[var(--accent-fg)]">{a.email}</button>)}
+          </div>
+          <input aria-label="To" required value={to} onChange={e => setTo(e.target.value)} placeholder="To" />
+          <input aria-label="Cc" value={cc} onChange={e => setCc(e.target.value)} placeholder="Cc (optional)" />
+          <input aria-label="Subject" required value={subject} onChange={e => setSubject(e.target.value)} placeholder="Subject" />
+          <textarea aria-label="Message" required rows={8} value={body} onChange={e => setBody(e.target.value)} placeholder="Write your email…" className="shrink-0" />
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3 p-4">
-          <div className="grid grid-cols-[56px_1fr] items-center gap-2 text-xs">
-            <label className="text-muted">From</label>
-            <select
-              disabled={sending || !!initial?.threadId}
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
-            >
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.label} ({acc.email})
-                </option>
-              ))}
-            </select>
-
-            <label className="text-muted">To</label>
-            <input
-              required
-              type="text"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              placeholder="name@example.com"
-              className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
-            />
-
-            <label className="text-muted">Cc</label>
-            <input
-              type="text"
-              value={cc}
-              onChange={(e) => setCc(e.target.value)}
-              placeholder="Optional"
-              className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
-            />
-
-            <label className="text-muted">Subject</label>
-            <input
-              required
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Subject"
-              className="rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
-            />
-          </div>
-
-          <textarea
-            required
-            rows={8}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Write your email…"
-            className="w-full rounded-md border border-line bg-canvas p-3 text-sm outline-none focus:border-ink/40"
-          />
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md border border-line px-3 py-1.5 text-xs text-muted hover:bg-elevated hover:text-ink"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={sending || accounts.length === 0}
-              className="btn-primary inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-medium disabled:opacity-40"
-            >
-              <Send className="h-3.5 w-3.5" />
-              {sending ? 'Sending…' : 'Send'}
-            </button>
-          </div>
-        </form>
-      </div>
+      </form>
     </div>
   );
 }

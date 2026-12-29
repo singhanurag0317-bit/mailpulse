@@ -35,9 +35,9 @@ export function ThemeToggle() {
   const { dark, toggle } = useWorkspaceTheme();
   const label = dark ? 'Light mode' : 'Dark mode';
   return (
-    <button type="button" onClick={toggle} title={label} aria-label={label} className="icon-button shrink-0 max-sm:flex-col max-sm:gap-0.5 max-sm:px-1.5 max-sm:py-1">
+    <button type="button" onClick={toggle} title={label} aria-label={label} className="icon-button shrink-0 max-md:flex-col max-md:gap-0.5 max-md:px-1.5 max-md:py-1">
       {dark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
-      <span className="text-[11px] font-semibold sm:hidden">{dark ? 'Light' : 'Dark'}</span>
+      <span className="text-[11px] font-semibold md:hidden">{dark ? 'Light' : 'Dark'}</span>
     </button>
   );
 }

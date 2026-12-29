@@ -134,23 +134,31 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
     a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return (
-    <section className="min-w-0 flex-1 overflow-y-auto bg-canvas text-ink">
-      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
+    <section className="tracker-screen min-w-0 flex-1 overflow-y-auto bg-canvas text-ink">
+      <div className="mx-auto max-w-5xl space-y-3 p-4 sm:p-8">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div><h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
-            <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice tracker · changes reset on refresh.' : 'Review hiring signals and confirm application progress yourself.'}</p></div>
+            <p className="mt-1 text-sm text-muted">{demo ? 'Fictional practice tracker · changes reset on refresh.' : ''}</p></div>
           <div className="flex flex-wrap gap-2">
-            {!demo && <button className="rounded-lg border border-line px-3 py-2 text-sm" disabled={loading || busy} onClick={() => void load()}><RefreshCw className="mr-1 inline h-4 w-4" /> Reload</button>}
             <button className="btn-primary rounded-lg px-3 py-2 text-sm" disabled={loading || busy || loadFailed} onClick={() => begin()}><Plus className="mr-1 inline h-4 w-4" /> Add application</button>
+            {!demo && <button className="rounded-lg border border-line px-3 py-2 text-sm" disabled={loading || busy} onClick={() => void load()}><RefreshCw className="mr-1 inline h-4 w-4" /> Refresh</button>}
+            {!!shown.length && <button onClick={exportCsv} disabled={!shown.length} className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"><Download className="mr-1 inline h-4 w-4" /> Share CSV</button>}
           </div>
         </header>
         {followUpStatus && <p role="status" className="rounded-lg border border-line bg-panel p-3 text-sm">{followUpStatus}</p>}
         {error && <p role="alert" className="rounded-lg border border-ink font-semibold bg-panel p-3 text-sm">{error}</p>}
         {loading ? <p role="status" className="text-muted">Loading applications…</p> : loadFailed ? null : <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="my-3 flex flex-wrap gap-2">
+              <label className="min-w-[180px] flex-1"><span className="sr-only">Search applications</span><input className={field} placeholder="Search company, role or status" value={search} onChange={e => setSearch(e.target.value)} /></label>
+              <label><span className="sr-only">Filter status</span><select className={field} value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option>All</option>{APPLICATION_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
+            </div>
+          <p className="text-sm text-muted">{shown.length} applications · All accounts</p>
+          <details><summary className="cursor-pointer text-sm text-muted">Application overview</summary>
+          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[['Tracked', records.length], ['Assessments', records.filter(r => r.status === 'Assessment').length], ['Interviews', records.filter(r => r.status === 'Interview').length], ['Offers', records.filter(r => r.status === 'Offer' || r.status === 'Accepted').length]].map(([label, count]) =>
               <div key={label} className="rounded-xl border border-line bg-panel p-4"><div className="text-xs font-medium text-muted">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{count}</div></div>)}
           </div>
+          </details>
           {editor && <form onSubmit={save} className="space-y-4 rounded-xl border border-line bg-panel p-4 sm:p-5">
             <h2 className="text-lg font-semibold">{editor.record ? 'Edit application' : 'Confirm application details'}</h2>
             {editor.candidate && <div className="rounded-lg bg-elevated p-3 text-sm"><p className="font-medium">{editor.candidate.subject}</p>
@@ -169,8 +177,7 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
               <button type="button" disabled={busy} onClick={() => setEditor(null)} className="rounded-lg border border-line px-4 py-2 text-sm">Cancel</button>
             </div>
           </form>}
-          <div>
-            <h2 className="text-lg font-semibold">Email signals to review</h2>
+          <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
             <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
             {pending.length === 0 ? <p className="mt-3 text-sm text-muted">No untracked signals in these messages.</p> : <ul className="mt-3 space-y-2">
               {pending.map(c => <li key={c.sourceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel p-3">
@@ -179,13 +186,9 @@ export function ApplicationTracker({ candidates, demo = false, onOpenThread, onC
                   <button onClick={() => begin(c)} disabled={busy} className="rounded-md border border-line px-3 py-2 text-xs font-semibold">Review</button></div>
               </li>)}
             </ul>}
-          </div>
+          </details>
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Confirmed applications</h2>
-              <button onClick={exportCsv} disabled={!shown.length} className="rounded-lg border border-line px-3 py-2 text-xs disabled:opacity-40"><Download className="mr-1 inline h-4 w-4" /> Export shown CSV</button></div>
-            <div className="my-3 flex flex-wrap gap-2">
-              <label className="min-w-[180px] flex-1"><span className="sr-only">Search applications</span><input className={field} placeholder="Search company or role" value={search} onChange={e => setSearch(e.target.value)} /></label>
-              <label><span className="sr-only">Filter status</span><select className={field} value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option>All</option>{APPLICATION_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
             </div>
             {shown.length === 0 ? <p className="rounded-xl border border-line bg-panel p-4 text-sm text-muted">No matching applications.</p> : <ul className="space-y-2">
               {shown.map(r => <li key={r.id} className="rounded-xl border border-line bg-panel p-4">
