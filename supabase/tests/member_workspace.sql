@@ -1,0 +1,60 @@
+-- Disposable PostgreSQL database only. Simulate Supabase's verified identity.
+\set ON_ERROR_STOP on
+create role anon nologin;
+create role authenticated nologin;
+create schema auth;
+create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as
+  $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+grant usage on schema auth to authenticated;
+insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
+\ir ../migrations/20261230_member_workspace.sql
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+insert into public.member_applications(company, role, status) values ('First','Engineer','Applied');
+insert into public.member_reminders(title, due_at) values ('Private', now());
+update public.member_applications set status='Interview';
+do $$ begin
+  if (select count(*) from public.member_applications where jsonb_array_length(history)=2) <> 1
+     or (select count(*) from public.member_reminders) <> 1 then raise exception 'Owner access failed'; end if;
+end $$;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if exists(select from public.member_reminders) or exists(select from public.member_applications)
+    then raise exception 'Cross-user read'; end if;
+  update public.member_applications set status='Rejected';
+  if found then raise exception 'Cross-user edit'; end if;
+  update public.member_reminders set completed=true;
+  if found then raise exception 'Cross-user toggle'; end if;
+  delete from public.member_reminders;
+  if found then raise exception 'Cross-user reminder delete'; end if;
+  delete from public.member_applications;
+  if found then raise exception 'Cross-user application delete'; end if;
+  begin
+    insert into public.member_reminders(owner_id,title,due_at)
+      values ('00000000-0000-4000-8000-000000000001','Invalid',now());
+    raise exception 'Foreign reminder accepted';
+  exception when insufficient_privilege then null; end;
+  begin
+    insert into public.member_applications(owner_id,company,role,status)
+      values ('00000000-0000-4000-8000-000000000001','Invalid','Role','Applied');
+    raise exception 'Foreign application accepted';
+  exception when insufficient_privilege then null; end;
+end $$;
+insert into public.member_reminders(title,due_at) values ('Second', now());
+insert into public.member_applications(company,role,status) values ('Second','Dev','Interview');
+set local role anon;
+do $$ begin
+  begin perform * from public.member_applications; raise exception 'Anonymous tracker access';
+  exception when insufficient_privilege then null; end;
+  begin perform * from public.member_reminders; raise exception 'Anonymous reminder access';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+delete from auth.users where id='00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if (select count(*) from public.member_applications) <> 1 or
+     (select count(*) from public.member_reminders) <> 1 then raise exception 'User removal failed'; end if;
+end $$;
+rollback;

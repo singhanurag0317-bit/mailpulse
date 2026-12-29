@@ -1,0 +1,26 @@
+name: Member data isolation
+on:
+  pull_request:
+    paths: ['supabase/**', '.github/workflows/member-isolation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ephemeral
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: psql -X -h localhost -U postgres -f supabase/tests/member_workspace.sql
+        env:
+          PGPASSWORD: ephemeral
