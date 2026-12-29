@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { EmailAccount } from '@mailpulse/shared';
-import { Check, ChevronDown, Layers, Mail, Users, X } from 'lucide-react';
+import { Check, ChevronDown, Layers, Mail, X } from 'lucide-react';
 import { formatRelativeTime } from '@/lib/format';
 import styles from './MailboxPicker.module.css';
 
@@ -49,7 +49,7 @@ export function MailboxPicker({ accounts, selectedId, syncLabel, onSelect, onMan
   }, [open]);
 
   const options = [
-    { id: '', name: 'All accounts', detail: accounts.length + (accounts.length === 1 ? ' mailbox' : ' mailboxes') },
+    { id: '', name: 'All accounts', detail: '' },
     ...accounts.map(account => ({ id: account.id, name: account.email, detail: accountStatus(account) })),
   ];
 
@@ -82,27 +82,27 @@ export function MailboxPicker({ accounts, selectedId, syncLabel, onSelect, onMan
         }}>
         <div className={styles.sheet}>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-2xl font-bold tracking-tight">Switch mailbox</h2>
+            <h2 className="text-[clamp(24px,8.9vw,32px)] leading-tight font-extrabold tracking-tight">Switch mailbox</h2>
             <button type="button" aria-label="Close mailbox picker" className={styles.close} onClick={() => panel.current?.close()}><X size={19}/></button>
           </div>
           <div className={styles.rows}>
-            {options.map(({id, name, detail}) => {
+            {options.map(({id, name, detail}, index) => {
               const selected = id === (current?.id ?? '');
               return (
                 <button key={id} type="button" aria-pressed={selected} className={styles.row}
                   onClick={() => { panel.current?.close(); onSelect(id); }}>
-                  <span className={styles.avatar} aria-hidden="true">{id ? name[0]?.toUpperCase() : <Layers size={19}/>}</span>
+                  <span className={styles.dot} aria-hidden="true" style={{backgroundColor: index ? ['#242424','#585858','#383838','#606060','#494949','#303030'][(index-1)%6] : 'var(--accent)'}}/>
                   <span className="min-w-0 flex-1">
-                    <span className="block break-all text-sm font-semibold">{name}</span>
-                    <span className="mt-0.5 block text-xs text-muted">{detail}</span>
+                    <span className="block break-all text-[15px] leading-5 font-bold">{name}</span>
+                    {detail && <span className="mt-0.5 block text-[13px] leading-[17px] text-muted">{detail}</span>}
                   </span>
                   {selected && <Check size={19} strokeWidth={2.5} aria-hidden="true" className="shrink-0"/>}
                 </button>
               );
             })}
           </div>
-          <button type="button" className="btn-primary flex min-h-12 items-center justify-center gap-2 text-sm font-semibold"
-            onClick={() => { panel.current?.close(); onManage(); }}><Users size={17}/>Manage accounts</button>
+          <button type="button" className="btn-primary flex min-h-11 items-center justify-center gap-2 text-[15px] font-semibold"
+            onClick={() => { panel.current?.close(); onManage(); }}>Manage accounts</button>
         </div>
       </dialog>
     </>

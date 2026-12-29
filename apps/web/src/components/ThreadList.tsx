@@ -29,9 +29,9 @@ export function ThreadList({
 }: ThreadListProps) {
   return (
     <section className="mail-list flex h-full w-full min-w-0 flex-col border-r border-line bg-canvas lg:w-[400px] xl:w-[460px] shrink-0">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2.5">
         <h2 className="min-w-0 text-[32px] tracking-tight leading-tight font-extrabold">{title}</h2>
-        <button onClick={onCompose} disabled={!hasAccounts} className="btn-primary flex items-center gap-1 rounded-lg px-3 min-h-11 text-sm font-semibold disabled:opacity-50 md:hidden">
+        <button onClick={onCompose} disabled={!hasAccounts} className="btn-primary flex items-center gap-1.5 rounded-xl px-3 min-h-11 text-[15px] font-semibold disabled:opacity-50 md:hidden">
           <SquarePen className="h-4 w-4"/>Compose
         </button>
         <span className="hidden md:block rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-ink/80 tabular-nums">
@@ -82,7 +82,7 @@ export function ThreadList({
                 }`}
               >
                 <div className="flex items-center gap-2.5">
-                  <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] font-bold text-accent">
+                  <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-[#24242420] dark:bg-elevated font-bold text-ink">
                     {Array.from((thread.fromName || thread.fromEmail || '?').trim())[0]?.toUpperCase()}
                     {thread.isUnread && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-panel bg-accent"/>}
                   </span>
@@ -97,16 +97,16 @@ export function ThreadList({
                     <p className="break-all text-[13px] font-semibold text-accent">{thread.accountEmail || thread.accountLabel}</p>
                   </div>
                 </div>
-                <div className={`mt-2 line-clamp-2 break-words text-base leading-snug ${thread.isUnread ? 'font-bold' : 'font-medium'}`}>{thread.subject}</div>
-                <p className="mt-1 truncate text-sm text-muted">{thread.snippet}</p>
+                <div className={`mt-[9px] line-clamp-2 break-words text-base leading-snug ${thread.isUnread ? 'font-bold' : 'font-medium'}`}>{thread.subject}</div>
+                <p className="mt-[3px] truncate text-sm text-muted">{thread.snippet}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   {thread.priorityTier === 'P1' && (
-                    <span className="rounded-md bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-semibold text-accent">
+                    <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-xs font-semibold text-accent">
                       Important
                     </span>
                   )}
                   {thread.category !== 'GENERAL' && (
-                    <span className={`rounded border px-2 py-0.5 text-[11px] ${cat.className}`}>
+                    <span className={`rounded border px-1.5 py-px text-xs ${cat.className}`}>
                       {cat.label}
                     </span>
                   )}
@@ -114,7 +114,7 @@ export function ThreadList({
                   {thread.extractedEvents.length > 0 && <Calendar className="h-3.5 w-3.5" />}
 
                   <div
-                    className="ml-auto flex items-center gap-1.5 opacity-100 transition"
+                    className="ml-auto flex items-center gap-2 opacity-100 transition"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button

@@ -1,11 +1,11 @@
 'use client';
 
 import {
-  Archive,
+  Mail, X, LogOut, Archive,
   Briefcase,
-  Building2,
-  CalendarClock,
-  ListChecks,
+  Layers,
+  Calendar,
+  SquareCheck,
   Clock,
   Inbox,
   PenSquare,
@@ -16,6 +16,8 @@ import {
 import { DashboardStats, EmailAccount, MailboxView } from '@mailpulse/shared';
 
 interface SidebarProps {
+  onClose?: () => void;
+  onLock?: () => void;
   activeView: MailboxView | 'reminders' | 'applications';
   selectedAccountId: string;
   accounts: EmailAccount[];
@@ -28,6 +30,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  onClose, onLock,
   activeView,
   selectedAccountId,
   accounts,
@@ -65,7 +68,7 @@ export function Sidebar({
     {
       id: 'work',
       label: 'Work & Clients',
-      icon: <Building2 className="h-4 w-4" />,
+      icon: <Layers className="h-4 w-4" />,
       badge: stats.workCount || undefined,
     },
     {
@@ -84,18 +87,22 @@ export function Sidebar({
       label: 'Archived',
       icon: <Archive className="h-4 w-4" />,
     },
-    { id: 'applications', label: 'Applications', icon: <ListChecks className="h-4 w-4" /> },
+    { id: 'applications', label: 'Tracker', icon: <SquareCheck className="h-4 w-4" /> },
     {
       id: 'reminders',
       label: 'Reminders',
-      icon: <CalendarClock className="h-4 w-4" />,
+      icon: <Calendar className="h-4 w-4" />,
       badge: stats.pendingReminders || undefined,
     },
   ];
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-line bg-panel xl:w-72">
-      <div className="p-4">
+    <aside className="flex h-full w-[280px] max-w-[90vw] shrink-0 flex-col border-r border-line bg-panel">
+      {onClose && <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+        <Mail size={16}/><span className="flex-1 text-[21px] font-extrabold tracking-tight">MailPulse</span>
+        <button aria-label="Close menu" className="grid h-11 w-11 place-items-center" onClick={onClose}><X size={18}/></button>
+      </div>}
+      <div className="p-3">
         <button
           onClick={onOpenCompose}
           disabled={accounts.length === 0}
@@ -107,7 +114,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 pb-4">
-        <div className="space-y-1.5">
+        <div className="space-y-0.5">
           {navItems.map((item) => {
             const active = activeView === item.id;
             return (
@@ -195,6 +202,7 @@ export function Sidebar({
           <SlidersHorizontal className="h-[18px] w-[18px]" />
           Priority Rules
         </button>
+        {onLock && <button onClick={onLock} className="nav-item w-full"><LogOut size={20}/>Lock App</button>}
       </div>
     </aside>
   );
