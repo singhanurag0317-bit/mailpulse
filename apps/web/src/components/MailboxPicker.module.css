@@ -1,0 +1,62 @@
+.panel {
+  position: fixed;
+  width: min(420px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-line);
+  border-radius: 22px;
+  background: var(--bg-panel);
+  color: var(--text-ink);
+  box-shadow: 0 20px 60px #0003, 0 4px 12px #0001;
+  overflow: hidden;
+}
+.panel::backdrop { background: #0005; backdrop-filter: blur(2px) }
+.sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  background: linear-gradient(150deg,var(--bg-elevated),transparent 38%);
+}
+.close, .avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  width: 36px;
+  height: 36px;
+  font-weight: 650;
+}
+.close { width: 42px; height: 42px; border: 1px solid var(--border-line) }
+.rows { overflow-y: auto; overscroll-behavior: contain; padding: 4px; margin: -4px }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 15px;
+  border: 1px solid var(--border-line);
+  text-align: left;
+  background: var(--bg-panel);
+}
+.row + .row { margin-top: 8px }
+.row:hover, .close:hover { border-color: var(--control) }
+.row[aria-pressed="true"] { border-color: var(--text-ink); background: var(--accent-soft) }
+.row[aria-pressed="true"] .avatar { background: var(--accent); color: var(--accent-fg) }
+@media (min-width: 1024px) and (min-height: 760px) {
+  .panel {
+    inset: var(--anchor-top) auto auto var(--anchor-left);
+    margin: 0;
+    width: var(--anchor-width);
+  }
+  .sheet { max-height: calc(100dvh - var(--anchor-top) - 14px) }
+}
+@media (max-width: 639px) {
+  .panel { inset: auto 0 0; width: 100%; margin: 0; border-radius: 24px 24px 0 0 }
+  .sheet { padding-bottom: calc(16px + env(safe-area-inset-bottom)) }
+}

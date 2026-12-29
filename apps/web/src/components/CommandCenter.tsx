@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight, CircleAlert, Eye, EyeOff, KeyRound, Mail, LoaderCircle,
-  Bell, BriefcaseBusiness, Inbox, Star, Layers, ChevronDown,
+  Bell, BriefcaseBusiness, Inbox, Star,
   Check,
   Circle,
   Lock,
@@ -37,6 +37,7 @@ import { ReadingPane } from './ReadingPane';
 import { RemindersPanel } from './RemindersPanel';
 import { RulesDrawer } from './RulesDrawer';
 import { Sidebar } from './Sidebar';
+import { MailboxPicker } from './MailboxPicker';
 import { ThreadList } from './ThreadList';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { useWorkspaceTheme } from './WorkspaceTheme';
@@ -968,20 +969,17 @@ export function CommandCenter() {
                 title={VIEW_TITLES[activeView]}
                 onCompose={()=>{setComposeInitial(undefined);setComposeOpen(true);}}
                 toolbar={<div className="space-y-2.5 px-4">
-                  <div className="mailbox-banner flex items-center gap-2.5 p-3.5">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15"><Layers className="h-5 w-5"/></span>
-                    <div className="relative min-w-0 flex-1">
-                      <p className="break-all font-bold">{accounts.find(a=>a.id===selectedAccountId)?.email || 'All accounts · '+accounts.length}</p>
-                      <p className="mt-0.5 text-xs text-[#ededed]" role="status">{syncLabel}</p>
-                    </div>
-                    <ChevronDown className="relative h-5 w-5 shrink-0"/>
-                    <select aria-label="Switch mailbox" value={selectedAccountId}
-                      onChange={e=>{setSelectedAccountId(e.target.value);setSelectedThreadId(null);setSearchQuery('');}}
-                      className="absolute inset-0 h-full w-full cursor-pointer bg-panel text-ink opacity-0">
-                      <option value="">All accounts · {accounts.length}</option>
-                      {accounts.map(a=><option key={a.id} value={a.id}>{a.email}</option>)}
-                    </select>
-                  </div>
+                  <MailboxPicker
+                    accounts={accounts}
+                    selectedId={selectedAccountId}
+                    syncLabel={syncLabel}
+                    onSelect={id => {
+                      setSelectedAccountId(id);
+                      setSelectedThreadId(null);
+                      setSearchQuery('');
+                    }}
+                    onManage={() => setAccountsOpen(true)}
+                  />
                   <div className="relative sm:hidden">
                     <Search className="absolute left-3 top-3 h-5 w-5 text-muted"/>
                     <input type="search" aria-label="Search mail" placeholder="Search sender, subject or text"
