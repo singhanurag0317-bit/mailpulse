@@ -1,0 +1,123 @@
+.landing {
+  height: 100dvh;
+  overflow-y: auto;
+  background: #0b0b0b;
+  color: white;
+  color-scheme: dark;
+  font-size: 15px;
+  line-height: 1.28;
+}
+.landing a:focus-visible,.menu summary:focus-visible { outline: 2px solid white; outline-offset: 4px }
+.landing a:hover { text-decoration: underline; text-underline-offset: 4px }
+.wrap { width: min(90%,1220px); margin: auto }
+.landing header { position: relative; z-index: 3; border-bottom: 1px solid #ffffff21; background: #101010 }
+.landing nav,.landing footer,.brand,.signin,.primary,.secondary,.desktopActions,.qr,.phoneBar,.row,.account,.tabs,.message,.info,.actions {
+  display: flex;
+  align-items: center;
+}
+.landing nav,.landing footer { min-height: 76px; font-size: 14px; font-weight: 550; gap: 32px }
+.landing nav > a:first-child,.landing footer > a:first-child,.brand { margin-right:auto }
+.brand { font-size: 21px; font-weight: 700; letter-spacing: -0.9px; gap: 9px }
+.brand svg { background: white; border-radius: 10px; color: #111; padding: 6px }
+.signin,.primary,.secondary { justify-content:center; gap:11px; border-radius:13px; border:1px solid #fff4; font-weight:620; min-height:53px; padding:0 23px }
+.signin { padding:0 16px; min-height:40px; background:#ffffff0c; border-color:#fff6 }
+.menu,.phoneActions { display:none }
+.hero { overflow:hidden; background:radial-gradient(ellipse at 90% 65%,#444,#111 55%,#090909) }
+.hero .wrap { position:relative; display:grid; grid-template-columns: 1fr 1fr; align-items:center; min-height:max(742px,100svh - 77px); padding:46px 0 }
+.hero .wrap::before,.hero .wrap::after {
+  content:"";
+  position:absolute;
+  top:12%;
+  left:35%;
+  width:102%;
+  height:39%;
+  transform:rotate(-35deg);
+  border-radius:50%;
+  background:linear-gradient(170deg,#fff4,#fff0 45%,#fff2);
+  border:1px solid #fff4;
+  box-shadow:inset 0 1px 3px #fff5;
+  pointer-events:none;
+}
+.hero .wrap::after { top:43%; left:31% }
+.copy { z-index:1; margin-left:3%;padding-bottom:84px }
+.copy h1 { font-size:clamp(56px,6.91vw,89px); letter-spacing:-.061em; line-height:1.02; font-weight:720 }
+.copy p,.info p,.features p { font-size:19px; line-height:1.5; color:#ccc; max-width:435px; margin:22px 0 28px; letter-spacing:-.3px }
+.desktopActions,.actions { gap:12px }
+.primary { background:linear-gradient(white,#ddd); color:#111 }
+.secondary { color:white; background:#ffffff10 }
+.landing :is(.primary,.secondary,.signin):hover { text-decoration:none; box-shadow:0 0 0 2px #fff6 }
+.qr { width:fit-content; gap:15px; margin-top:48px }
+.qr img { border-radius:10px; flex:none }
+.qr b { font-size:17px; letter-spacing:-.4px }
+.qr small { display:block; font-size:14px; margin-top:5px; color:#ccc }
+.phone {
+  z-index:1;
+  justify-self:center;
+  width:308px;
+  height:645px;
+  border:5px solid #888;
+  border-radius:42px;
+  background:#121212;
+  box-shadow:0 25px 45px #0008,inset 0 0 0 2px #fff5;
+  overflow:hidden;
+  padding-top:27px;
+  position:relative;
+  margin-left:10%;
+  user-select:none;
+}
+.phone::before { content:"";position:absolute;top:10px;left:48%;width:11px;height:11px;background:black;border-radius:50% }
+.phoneBar { height:53px;padding:0 17px;gap:18px }
+.phoneBar .brand { font-size:16px }
+.phoneBar .brand svg { width:26px;height:26px;border-radius:7px;padding:4px }
+.phoneBody { padding:7px 16px 16px }
+.row { justify-content:space-between }
+.row strong { font-size:25px; letter-spacing:-1px }
+.row span { display:grid;place-items:center;height:34px;background:white;color:#111;font-size:12px;font-weight:620;padding:0 13px;border-radius:9px }
+.account { background:linear-gradient(143deg,#383838,#101010);border:1px solid #ffffff38;margin:13px 0 0;padding:16px 12px;font-size:14px;gap:9px;font-weight:620;border-radius:13px }
+.account svg:last-child,.message > small { margin-left:auto }
+.tabs { justify-content:space-around;font-size:13px;height:44px }
+.tabs b { border-bottom:2px solid;padding:12px 18px }
+.message { background:linear-gradient(145deg,#252525,#161616);border-radius:13px;font-size:14px;gap:8px;flex-wrap:wrap;padding:13px;margin-bottom:8px;border:1px solid #fff2 }
+.message span { display:grid;place-items:center;width:33px;height:33px;border-radius:50%;font-weight:640;background:#eee;color:#111 }
+.message small { display:block;font-size:11px;color:#ccc;margin-top:2px }
+.message p { width:100%;font-weight:550 }
+.features,.info { padding:72px 0; border-bottom:1px solid #fff3 }
+.features > div { margin-top:36px; display:grid;grid-template-columns:repeat(3,1fr);gap:32px }
+.features h2,.info h2 { font-size:clamp(30px,3.3vw,48px);letter-spacing:-.05em;font-weight:680 }
+.features h3 { font-size:21px;letter-spacing:-.04em;font-weight:650;margin-top:18px }
+.features p,.info p { font-size:16px;margin:10px 0 0;max-width:530px }
+.info { gap:32px;justify-content:space-between }
+.info h2 { margin-top:10px }
+.info .qr { margin:0 }
+.info > div > a:only-of-type { display:inline-flex;align-items:center;gap:9px;margin-top:24px;font-weight:600 }
+@media(max-width:960px) {
+  .copy {margin-left:0}
+  .desktopActions a,.actions a {padding:0 14px}
+  .actions {flex-shrink:0}
+  .phone {margin-left:0}
+  .copy p {max-width:370px;font-size:17px}
+}
+@media(max-width:759px) {
+  .landing nav {min-height:65px}
+  .landing nav > a:not(:first-child),.desktopActions,.qr {display:none}
+  .menu {display:block;position:relative}
+  .menu summary {cursor:pointer;list-style:none;padding:10px}
+  .menu summary::-webkit-details-marker {display:none}
+  .menu div {position:absolute;top:52px;right:0;background:#191919;border:1px solid #555;border-radius:16px;width:200px;padding:8px;box-shadow:0 12px 48px #0008}
+  .menu a {display:block;padding:13px}
+  .wrap {width:88%;max-width:490px}
+  .hero .wrap {display:block;min-height:0;padding:42px 0 0}
+  .copy {position:relative;padding-bottom:0}
+  .copy h1 {font-size:clamp(43px,13.3vw,62px)}
+  .copy p {font-size:16px;margin:17px 0 23px}
+  .phoneActions,.actions {display:flex;flex-direction:column;gap:10px;width:100%}
+  .phoneActions a,.actions a {width:100%}
+  .phone {margin:42px auto -110px;max-width:100%}
+  .hero .wrap::before,.hero .wrap::after {top:445px;left:-50%;width:190%;height:290px}
+  .hero .wrap::after {top:570px}
+  .features,.info {padding:48px 0}
+  .features > div {grid-template-columns:1fr}
+  .info {flex-direction:column;align-items:start}
+  .landing footer {gap:16px;flex-wrap:wrap;padding:24px 0}
+  .landing footer a:first-child {width:100%}
+}

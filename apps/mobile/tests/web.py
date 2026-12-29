@@ -6,7 +6,7 @@ with sync_playwright() as pw:
         p=b.new_page(viewport=dict(width=width,height=height))
         p.set_default_timeout(5000)
         p.route('**/api/**',lambda route:route.fulfill(response=route.fetch(url='http://127.0.0.1:8777/api/data')))
-        p.goto('http://127.0.0.1:3489/')
+        p.goto('http://127.0.0.1:3489/inbox')
         def exact(name):return p.get_by_text(name,exact=True).filter(visible=True).first
         def button(name):return p.get_by_role('button',name=name,exact=True).first
         expect(exact('Interview invitation')).to_be_visible()

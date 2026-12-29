@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'MailPulse — Unified Email Inbox',
     short_name: 'MailPulse',
     description: 'Simple, free unified Gmail inbox.',
-    start_url: '/',
+    start_url: '/inbox',
     display: 'standalone',
     background_color: '#fafafa',
     theme_color: '#fafafa',

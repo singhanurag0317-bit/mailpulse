@@ -218,3 +218,19 @@ test('OAuth information pages are readable before unlock and link back to the pr
     assert.equal((await request('/api/threads')).status, 401);
   });
 });
+
+test('public landing page keeps the live inbox behind the owner gate', async () => {
+  await withServer(31313, { MAILPULSE_ACCESS_KEY: key }, async request => {
+    const page = await request('/');
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    for (const target of ['/inbox', '/demo', '#mobile', '/privacy']) {
+      assert.ok(html.includes('href="' + target + '"'));
+    }
+    assert.ok(!html.includes(key));
+    assert.doesNotMatch(html, /\.apk\b|expo\.dev\/accounts/);
+    assert.equal((await request('/mobile-qr.svg')).status, 200);
+    assert.equal((await request('/inbox')).status, 200);
+    assert.equal((await request('/api/threads')).status, 401);
+  });
+});
