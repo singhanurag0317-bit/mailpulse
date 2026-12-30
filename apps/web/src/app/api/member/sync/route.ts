@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {GmailFailure,baseline,ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
+import {connectProfile,throttled,GmailFailure,baseline,ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -38,6 +38,10 @@ async function check(c:Settings,row:Job){
     const saved=await update({cursor_id:current,checked_at:new Date().toISOString(),sealed:seal(c.key,id,creds),endpoint_hash:creds.device?digest(creds.device.endpoint):null});
     if(saved.error)throw Error();
   }catch(err){
+    if(throttled(err)){
+      const delay=Math.max(300000,err.retryAfterMs);
+      if(Number.isFinite(delay)&&delay<8e15)await update({due_at:new Date(Date.now()+delay).toISOString()});
+    }
     if(err instanceof Revoked) await update({paused:true,sealed:'',endpoint_hash:null});
     throw Error('Check failed');
   }
@@ -120,9 +124,9 @@ export async function GET(req:NextRequest){
     step='profile';
     let access=grant.access_token;
     let profile;
-    try {profile=await gmail(access,'profile');}
+    try {profile=await connectProfile(access);}
     catch(err){
-      if(err instanceof GmailFailure && ![401,429,500,502,503,504].includes(err.status))throw err;
+      if(err instanceof GmailFailure && ![401,500,502,503,504].includes(err.status))throw err;
       step='refresh';
       const renewed=await token(c.secret,{grant_type:'refresh_token',refresh_token:grant.refresh_token});
       access=renewed.access_token;

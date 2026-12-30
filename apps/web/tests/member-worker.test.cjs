@@ -90,3 +90,24 @@ test('Gmail 403 classifies documented errors and never echoes remote data',async
       e.status===403 && e.category===category && !JSON.stringify(e).includes('private-data'));
   }
 });
+
+test('profile recovery waits for Google and bounds retries without touching a mailbox',async t=>{
+  const {connectProfile}=require('../.worker-test/lib/member-server.js');
+  const waits=[];
+  const wait=async ms=>{waits.push(ms)};
+  const mock=t.mock.method(global,'fetch',async()=>Response.json({error:{errors:[{reason:'userRateLimitExceeded'}]}},{status:403}));
+  await assert.rejects(connectProfile('fixture',wait),e=>e.category==='quota');
+  assert.equal(mock.mock.callCount(),3);
+  assert.equal(waits.length,2);
+  assert.ok(waits[0]>=1000 && waits[1]>=2000);
+  mock.mock.mockImplementation(async()=>new Response(null,{status:429,headers:{'Retry-After':'90'}}));
+  await assert.rejects(connectProfile('fixture',wait),e=>e.retryAfterMs===90000);
+  assert.equal(mock.mock.callCount(),4);
+  mock.mock.mockImplementation(async()=>Response.json({error:{errors:[{reason:'domainPolicy'}]}},{status:403}));
+  await assert.rejects(connectProfile('fixture',wait),e=>e.category==='policy');
+  assert.equal(mock.mock.callCount(),5);
+  let calls=0;
+  mock.mock.mockImplementation(async()=>++calls===1?new Response(null,{status:429,headers:{'Retry-After':'3'}}):Response.json({historyId:'test'}));
+  assert.equal((await connectProfile('fixture',wait)).historyId,'test');
+  assert.ok(waits.at(-1)>=3000);
+});

@@ -85,7 +85,30 @@ function forbiddenReason(body:unknown){
   return 'forbidden';
 }
 export class GmailFailure extends Error {
-  constructor(public status:number,public category='forbidden'){super('Gmail request unavailable');}
+  constructor(public status:number,public category='forbidden',public retryAfterMs=0){super('Gmail request unavailable');}
+}
+function retryDelay(response:Response){
+  const value=response.headers.get('retry-after')?.trim();
+  if(!value)return 0;
+  if(/^\d+$/.test(value))return Number(value)*1000;
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)?Math.max(0,parsed-Date.now()):0;
+}
+export function throttled(err:unknown):err is GmailFailure{
+  return err instanceof GmailFailure && (err.status===429 || err.category==='quota');
+}
+// Only retry the read-only profile call. A longer Retry-After must be left
+// for a later sign-in, not squeezed into the OAuth callback time budget.
+export async function connectProfile(access:string,wait=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))){
+  for(let attempt=0;;attempt++){
+    try{return await gmail(access,'profile');}
+    catch(err){
+      if(!throttled(err)||attempt>=2)throw err;
+      const delay=Math.max(err.retryAfterMs,1000*2**attempt)+Math.floor(Math.random()*250);
+      if(delay>5000)throw err;
+      await wait(delay);
+    }
+  }
 }
 export async function gmail(access:string,path:string){
   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{cache:'no-store',redirect:'error',
@@ -93,8 +116,9 @@ export async function gmail(access:string,path:string){
   if(r.status===404)throw new Missing();
   if(r.status===403){
     const body=await r.json().catch(()=>null);
-    throw new GmailFailure(403,forbiddenReason(body));
+    throw new GmailFailure(403,forbiddenReason(body),retryDelay(r));
   }
+  if(r.status===429)throw new GmailFailure(429,'quota',retryDelay(r));
   if(!r.ok)throw new GmailFailure(r.status);
   return r.json();
 }
