@@ -1,4 +1,4 @@
-import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
+import {createECDH,createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
 import {z} from 'zod';
 
@@ -12,14 +12,28 @@ export const subscription=z.object({
   keys:z.object({p256dh:z.string().regex(/^[a-zA-Z0-9_-]{87}$/),auth:z.string().regex(/^[a-zA-Z0-9_-]{22}$/)})
 });
 export type Credentials={email:string,refresh:string,device?:z.infer<typeof subscription>};
-export function config(){
+// Derive the matching public key on the server so a stale second variable
+// cannot silently break notification delivery during a key rotation.
+export function publicPushKey(privateKey=process.env.MEMBER_VAPID_PRIVATE){
+  if(!privateKey || !/^[A-Za-z0-9_-]{43}$/.test(privateKey))return '';
+  try {
+    const key=createECDH('prime256v1');
+    key.setPrivateKey(Buffer.from(privateKey,'base64url'));
+    return key.getPublicKey().toString('base64url');
+  }catch{return '';}
+}
+export function workerConfig(){
   const e=process.env;
   if(e.MAILPULSE_MEMBER_BETA!=='enabled'||e.VERCEL_ENV!=='preview'||
     e.MAILPULSE_MEMBER_URL!=='https://quiozhzhcbfniisuegfv.supabase.co'||
-    !e.MEMBER_DATABASE_SECRET || !e.MEMBER_GOOGLE_SECRET || !e.MEMBER_SYNC_KEY ||
+    !e.MEMBER_DATABASE_SECRET || !e.MEMBER_SYNC_KEY ||
     !/^[a-f0-9]{64}$/i.test(e.MEMBER_SYNC_KEY)||!e.MEMBER_CRON_KEY||e.MEMBER_CRON_KEY.length<32) return null;
   return {db:createClient(e.MAILPULSE_MEMBER_URL,e.MEMBER_DATABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false}}),
-    key:Buffer.from(e.MEMBER_SYNC_KEY,'hex'),secret:e.MEMBER_GOOGLE_SECRET,cron:e.MEMBER_CRON_KEY};
+    key:Buffer.from(e.MEMBER_SYNC_KEY,'hex'),secret:e.MEMBER_GOOGLE_SECRET || '',cron:e.MEMBER_CRON_KEY};
+}
+export function config(){
+  const c=workerConfig();
+  return c?.secret?c:null;
 }
 export function seal(key:Buffer,context:string,value:unknown){
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);

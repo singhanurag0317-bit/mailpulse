@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '@/lib/member-server';
+import {publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '@/lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -9,7 +9,7 @@ const failed=()=>reply({error:'Unavailable'},503);
 type State={id:string,email:string,verifier:string,state:string,until:number};
 type Job={owner_id:string,version:string,sealed:string,cursor_id:string};
 type Settings=NonNullable<ReturnType<typeof config>>;
-const push=()=>process.env.MEMBER_VAPID_PRIVATE && process.env.MEMBER_VAPID_PUBLIC || '';
+const push=()=>publicPushKey();
 
 async function check(c:Settings,row:Job){
   const id=row.owner_id;
@@ -44,15 +44,24 @@ async function check(c:Settings,row:Job){
 }
 
 export async function POST(req:NextRequest){
-  const c=config();
+  const c=workerConfig();
   if(!c || req.nextUrl.origin!==origin)return failed();
   const bearer=req.headers.get('authorization')||'';
   if(timingSafeEqual(Buffer.from(digest(bearer)),Buffer.from(digest('Bearer '+c.cron)))){
+    // A preflight checks scheduler auth and server-only database access
+    // without claiming a job or contacting Google.
+    if(req.nextUrl.searchParams.get('action')==='preflight'){
+      const {error}=await c.db.from('member_sync').select('owner_id',{count:'exact',head:true});
+      if(error)return failed();
+      return reply({database:true,notifications:!!push(),google:!!c.secret});
+    }
+    if(!c.secret)return failed();
     const {data,error}=await c.db.rpc('claim_member_sync');
     if(error)return failed();
     const results=await Promise.allSettled((data as Job[]).map(row=>check(c,row)));
     return reply({checked:results.length,failed:results.filter(r=>r.status==='rejected').length});
   }
+  if(!c.secret)return failed();
   if(req.headers.get('origin')!==origin || !bearer.startsWith('Bearer '))return reply({},401);
   try{
     const {data:{user},error}=await c.db.auth.getUser(bearer.slice(7));

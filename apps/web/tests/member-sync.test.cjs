@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {randomBytes}=require('node:crypto');
-const {seal,unseal,config,subscription,token,Revoked,changes,previews,scope}=require('../.test-build/member-server.js');
+const {publicPushKey,seal,unseal,config,subscription,token,Revoked,changes,previews,scope}=require('../.test-build/member-server.js');
 test('encrypted grant cannot be reused for another user',()=>{
   const key=randomBytes(32),data={refresh:'fixture-credential'};
   const sealed=seal(key,'a',data);
@@ -39,4 +39,11 @@ test('worker handles multiple arrivals and rejects revoked or excessive grants',
   await assert.rejects(token('fixture',{}),Revoked);
   mock.mock.mockImplementation(async()=>Response.json({access_token:'fixture',scope:scope+' other'}));
   await assert.rejects(token('fixture',{}));
+});
+
+test('server derives the exact VAPID public key accepted by web-push',()=>{
+  const pair=require('web-push').generateVAPIDKeys();
+  assert.equal(publicPushKey(pair.privateKey),pair.publicKey);
+  assert.equal(publicPushKey('bad'),'');
+  assert.equal(publicPushKey('A'.repeat(43)),'');
 });
