@@ -62,13 +62,39 @@ export async function token(secret:string,params:Record<string,string>){
   if(data.scope?.trim()!==scope)throw new BadScope();
   return data;
 }
+// Only a fixed category can cross the OAuth redirect. Provider messages
+// may contain addresses, resource identifiers or other private details.
+function forbiddenReason(body:unknown){
+  const value=z.object({error:z.object({
+    errors:z.array(z.object({reason:z.string().optional()})).optional(),
+    details:z.array(z.object({reason:z.string().optional()})).optional()
+  })}).safeParse(body);
+  if(!value.success)return 'forbidden';
+  const error=value.data.error;
+  const reasons=[...error.errors||[],...error.details||[]].map(r=>r.reason);
+  for(const reason of reasons){
+    switch(reason){
+      case 'domainPolicy':case 'ORG_RESTRICTION_VIOLATION':return 'policy';
+      case 'accessNotConfigured':case 'SERVICE_DISABLED':return 'service';
+      case 'insufficientPermissions':case 'ACCESS_TOKEN_SCOPE_INSUFFICIENT':return 'scope';
+      case 'dailyLimitExceeded':case 'quotaExceeded':case 'QUOTA_EXCEEDED':return 'limit';
+      case 'userRateLimitExceeded':case 'rateLimitExceeded':case 'RATE_LIMIT_EXCEEDED':return 'quota';
+      case 'CONSUMER_INVALID':case 'PROJECT_DELETED':return 'project';
+    }
+  }
+  return 'forbidden';
+}
 export class GmailFailure extends Error {
-  constructor(public status:number){super('Gmail request unavailable');}
+  constructor(public status:number,public category='forbidden'){super('Gmail request unavailable');}
 }
 export async function gmail(access:string,path:string){
   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{cache:'no-store',redirect:'error',
     headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(7500)});
   if(r.status===404)throw new Missing();
+  if(r.status===403){
+    const body=await r.json().catch(()=>null);
+    throw new GmailFailure(403,forbiddenReason(body));
+  }
   if(!r.ok)throw new GmailFailure(r.status);
   return r.json();
 }

@@ -139,7 +139,7 @@ export async function GET(req:NextRequest){
     return finish(error?'storage':'connected');
   }catch(error){
     // Return only fixed labels. Never forward tokens or raw provider responses.
-    if(error instanceof GmailFailure && error.status===403)return finish('forbidden');
+    if(error instanceof GmailFailure && error.status===403)return finish(error.category);
     if(error instanceof GmailFailure && error.status===401)return finish('access');
     if(error instanceof GmailFailure && error.status===429)return finish('quota');
     if(error instanceof ClientRejected)return finish('client');

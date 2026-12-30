@@ -74,3 +74,19 @@ test('missing history number sets a quiet baseline, then detects only new messag
   ids=['new','old2'];
   assert.deepEqual((await changes('fixture',start)).ids,['new']);
 });
+
+test('Gmail 403 classifies documented errors and never echoes remote data',async t=>{
+  const {gmail,GmailFailure}=require('../.worker-test/lib/member-server.js');
+  let response;
+  t.mock.method(global,'fetch',async()=>new Response(response,{status:403}));
+  for(const [reason,category] of [
+    ['domainPolicy','policy'],['rateLimitExceeded','quota'],['userRateLimitExceeded','quota'],
+    ['dailyLimitExceeded','limit'],['SERVICE_DISABLED','service'],
+    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT','scope'],['CONSUMER_INVALID','project'],
+    ['untrusted-private-data','forbidden'],[null,'forbidden']
+  ]){
+    response=reason?JSON.stringify({error:{message:'private-data',[reason.includes('_')?'details':'errors']:[{reason}]}}):'<html>private-data</html>';
+    await assert.rejects(gmail('fixture','profile'),e=>e instanceof GmailFailure &&
+      e.status===403 && e.category===category && !JSON.stringify(e).includes('private-data'));
+  }
+});
