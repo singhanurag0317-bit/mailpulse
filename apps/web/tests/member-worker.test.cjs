@@ -111,3 +111,40 @@ test('profile recovery waits for Google and bounds retries without touching a ma
   assert.equal((await connectProfile('fixture',wait)).historyId,'test');
   assert.ok(waits.at(-1)>=3000);
 });
+
+test('turning off previews keeps the mailbox and protects a replacement device',async t=>{
+  const {seal,unseal,digest}=require('../.worker-test/lib/member-server.js');
+  const key=randomBytes(32);
+  Object.assign(process.env,{VERCEL_ENV:'preview',MAILPULSE_MEMBER_BETA:'enabled',
+    MAILPULSE_MEMBER_URL:'https://quiozhzhcbfniisuegfv.supabase.co',MEMBER_DATABASE_SECRET:'sb_secret_fixture',
+    MEMBER_GOOGLE_SECRET:'fixture',MEMBER_SYNC_KEY:key.toString('hex'),MEMBER_CRON_KEY:randomBytes(32).toString('hex')});
+  const device={endpoint:'https://fcm.googleapis.com/fcm/send/fixture'};
+  const mailbox={email:'beta@example.org',refresh:'fixture'};
+  const row={version:'v1',paused:false,sealed:seal(key,'usr',{...mailbox,device}),endpoint_hash:digest(device.endpoint)};
+  let writes=0;
+  t.mock.method(global,'fetch',async(input,options)=>{
+    const url=new URL(input.url||input);
+    if(url.pathname==='/auth/v1/user')return Response.json({id:'usr',email:mailbox.email,email_confirmed_at:'yes'});
+    assert.equal(url.pathname,'/rest/v1/member_sync');
+    assert.equal(url.searchParams.get('owner_id'),'eq.usr');
+    if(options.method==='GET')return Response.json([row]);
+    assert.equal(options.method,'PATCH');
+    assert.equal(url.searchParams.get('version'),'eq.v1');
+    assert.equal(url.searchParams.get('endpoint_hash'),'eq.'+row.endpoint_hash);
+    const patch=JSON.parse(options.body);
+    assert.deepEqual(unseal(key,'usr',patch.sealed),mailbox);
+    assert.equal(patch.endpoint_hash,null);
+    assert.notEqual(patch.version,row.version);
+    writes++;
+    return Response.json({version:patch.version});
+  });
+  const call=(action,deviceHash)=>POST(new NextRequest(origin+'/api/member/sync?action='+action,{
+    method:'POST',headers:{Authorization:'Bearer fixture',Origin:origin},body:JSON.stringify({deviceHash})}));
+  const status=await (await call('status')).json();
+  assert.equal(status.deviceHash,row.endpoint_hash);
+  assert.equal(JSON.stringify(status).includes(device.endpoint),false);
+  assert.equal((await call('unsubscribe','old')).status,409);
+  assert.equal(writes,0);
+  assert.equal((await call('unsubscribe',status.deviceHash)).status,200);
+  assert.equal(writes,1);
+});

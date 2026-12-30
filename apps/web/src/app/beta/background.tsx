@@ -25,7 +25,22 @@ const issues:Record<string,string>={
   storage:'Unable to save the encrypted connection. Please try again later.',
   exchange:'Could not complete authorization with Google. Try again later.',
 };
-type Status={enabled:boolean;paused:boolean;checked?:string;push:string;subscribed:boolean};
+type Status={enabled:boolean;paused:boolean;checked?:string;push:string;subscribed:boolean;deviceHash:string|null;local?:boolean};
+function supported(){
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+async function identify(data:Status){
+  if(!data.deviceHash || !supported())return data;
+  try{
+    const worker=await navigator.serviceWorker.getRegistration('/beta');
+    const device=await worker?.pushManager.getSubscription();
+    if(!device)return data;
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(device.endpoint));
+    const id=btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    data.local=id===data.deviceHash;
+  }catch{/* The saved device cannot be identified in this browser. */}
+  return data;
+}
 export async function unsubscribeDevice(){
   if(!('serviceWorker' in navigator))return;
   const worker=await navigator.serviceWorker.getRegistration('/beta');
@@ -36,9 +51,11 @@ export async function unsubscribeDevice(){
 }
 export function Background({client}:{client:SupabaseClient}){
   const [status,setStatus]=useState<Status>();
+  const [expanded,setExpanded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  async function request(action:string,device?:PushSubscription){
+  useEffect(()=>{if(error)setExpanded(true);},[error]);
+  async function request(action:string,device?:PushSubscription|{deviceHash:string}){
     const session=(await client.auth.getSession()).data.session;
     if(!session)throw Error();
     const response=await fetch('/api/member/sync?action='+action,{
@@ -52,11 +69,11 @@ export function Background({client}:{client:SupabaseClient}){
     let live=true;
     const result=new URL(location.href).searchParams.get('sync');
     if(result && result!=='connected')setError(Object.hasOwn(issues,result)?issues[result]:'Background access was not enabled. Try again.');
-    if(result)history.replaceState(null,'','/beta');
-    void request('status').then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
+    if(result){setExpanded(true);history.replaceState(null,'','/beta');}
+    void request('status').then(identify).then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
     return ()=>{live=false;};
   },[client]);
-  async function change(action:'start'|'stop'|'subscribe'|'status'){
+  async function change(action:'start'|'stop'|'subscribe'|'unsubscribe'|'status'){
     setBusy(true);setError('');
     try{
       if(action==='start'){
@@ -66,27 +83,40 @@ export function Background({client}:{client:SupabaseClient}){
         return;
       }
       if(action==='stop')await request('stop');
+      if(action==='unsubscribe' && status?.deviceHash){
+        await request(action,{deviceHash:status.deviceHash});
+      }
       if(action==='subscribe' && status?.push){
-        if(await Notification.requestPermission()!=='granted')throw Error();
+        if(await Notification.requestPermission()!=='granted'){setError('Allow notifications for MailPulse in your browser settings, then try again.');return;}
         await navigator.serviceWorker.register('/member-worker.js',{scope:'/beta'});
         const worker=await navigator.serviceWorker.ready;
         const device=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:status.push});
         try{await request(action,device);}catch{await device.unsubscribe();throw Error();}
       }
-      setStatus(await request('status'));
+      setStatus(await identify(await request('status')));
     }catch{setError('Could not update settings. Check permissions and try again.');}
     finally{setBusy(false);}
   }
-  return <details className="border-b border-line bg-panel px-4 py-2 text-sm" open={!!error||undefined}>
+  return <details className="border-b border-line bg-panel px-4 py-2 text-sm" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">Background checks · {status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
     {error&&<p role="alert">{error}</p>}
     {status && <div className="my-2 space-y-2">
       <p>Check for new mail while the app is closed. MailPulse stores an encrypted Google credential and a mailbox change number. Checks continue after sign-out. Stop checks to remove the saved connection and phone alerts.</p>
       {status.enabled&&status.checked&&<p>Last check · {new Date(status.checked).toLocaleString()}</p>}
-      {status.enabled&&status.push&&('PushManager' in window)&&('Notification' in window)&&<>
-        <p>Show new email previews on this device, including its lock screen. Only one device can receive alerts at a time.</p>
-        <button disabled={busy} className="btn-secondary" onClick={()=>change('subscribe')}>{status.subscribed?'Use this device for previews':'Enable email previews'}</button>
-      </>}
+      {status.enabled&&<div className="space-y-2 rounded-xl border border-line p-3">
+        <p className="font-semibold" role="status">Email previews · {status.local?'This device':status.subscribed?'Saved device unconfirmed here':'Off'}</p>
+        {!status.push?<p>Notification delivery is unavailable. Background checks can still run.</p>
+          :!supported()?<p>Open MailPulse in a browser with push support. On iPhone, add it to the Home Screen and open it there.</p>
+          :Notification.permission==='denied'?<p>Notifications are blocked. Allow them in your browser settings and reload.</p>
+          :!status.local&&<>
+            <p>Previews can appear on your lock screen. Enabling them here replaces any previous device.</p>
+            <button disabled={busy} className="btn-secondary" onClick={()=>change('subscribe')}>{status.subscribed?'Use this device for previews':'Enable email previews'}</button>
+          </>}
+        {status.subscribed&&<>
+          <p>Turning off previews keeps background checks running.</p>
+          <button disabled={busy} className="btn-secondary" onClick={()=>change('unsubscribe')}>Turn off previews</button>
+        </>}
+      </div>}
       <div className="flex flex-wrap gap-2">
         {!status.enabled&&<button disabled={busy} className="btn-primary" onClick={()=>change('start')}>Allow background checks</button>}
         {(status.enabled||status.paused)&&<button disabled={busy} className="btn-secondary" onClick={()=>change('stop')}>Stop checks and alerts</button>}
