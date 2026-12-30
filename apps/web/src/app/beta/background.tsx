@@ -1,0 +1,75 @@
+'use client';
+
+import {useEffect,useState} from 'react';
+import type {SupabaseClient} from '@supabase/supabase-js';
+
+type Status={enabled:boolean;paused:boolean;checked?:string;push:string;subscribed:boolean};
+export async function unsubscribeDevice(){
+  if(!('serviceWorker' in navigator))return;
+  const worker=await navigator.serviceWorker.getRegistration('/beta');
+  if(!worker?.active?.scriptURL.endsWith('/member-worker.js'))return;
+  const subscription=await worker.pushManager?.getSubscription();
+  if(subscription && !await subscription.unsubscribe())throw Error();
+  for(const n of await worker.getNotifications())n.close();
+}
+export function Background({client}:{client:SupabaseClient}){
+  const [status,setStatus]=useState<Status>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function request(action:string,device?:PushSubscription){
+    const session=(await client.auth.getSession()).data.session;
+    if(!session)throw Error();
+    const response=await fetch('/api/member/sync?action='+action,{
+      method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+session.access_token},
+      body:device?JSON.stringify(device):undefined
+    });
+    if(!response.ok)throw Error();
+    return response.json();
+  }
+  useEffect(()=>{
+    let live=true;
+    const result=new URL(location.href).searchParams.get('sync');
+    if(result && result!=='connected')setError(result==='mismatch'?'Select the Gmail account you signed in with.':'Background access was not enabled. Try again.');
+    if(result)history.replaceState(null,'','/beta');
+    void request('status').then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
+    return ()=>{live=false;};
+  },[client]);
+  async function change(action:'start'|'stop'|'subscribe'|'status'){
+    setBusy(true);setError('');
+    try{
+      if(action==='start'){
+        const result=await request('start');
+        if(new URL(result.url).origin!=='https://accounts.google.com')throw Error();
+        location.assign(result.url);
+        return;
+      }
+      if(action==='stop')await request('stop');
+      if(action==='subscribe' && status?.push){
+        if(await Notification.requestPermission()!=='granted')throw Error();
+        await navigator.serviceWorker.register('/member-worker.js',{scope:'/beta'});
+        const worker=await navigator.serviceWorker.ready;
+        const device=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:status.push});
+        try{await request(action,device);}catch{await device.unsubscribe();throw Error();}
+      }
+      setStatus(await request('status'));
+    }catch{setError('Could not update settings. Check permissions and try again.');}
+    finally{setBusy(false);}
+  }
+  return <details className="border-b border-line bg-panel px-4 py-2 text-sm" open={!!error||undefined}>
+    <summary className="cursor-pointer font-semibold">Background checks · {status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
+    {error&&<p role="alert">{error}</p>}
+    {status && <div className="my-2 space-y-2">
+      <p>Check for new mail while the app is closed. MailPulse stores an encrypted Google credential and the latest message ID. Checks continue after sign-out. Stop checks to remove the saved connection and phone alerts.</p>
+      {status.enabled&&status.checked&&<p>Last check · {new Date(status.checked).toLocaleString()}</p>}
+      {status.enabled&&status.push&&('PushManager' in window)&&('Notification' in window)&&<>
+        <p>Show new email previews on this device, including its lock screen. Only one device can receive alerts at a time.</p>
+        <button disabled={busy} className="btn-secondary" onClick={()=>change('subscribe')}>{status.subscribed?'Use this device for previews':'Enable email previews'}</button>
+      </>}
+      <div className="flex flex-wrap gap-2">
+        {!status.enabled&&<button disabled={busy} className="btn-primary" onClick={()=>change('start')}>Allow background checks</button>}
+        {(status.enabled||status.paused)&&<button disabled={busy} className="btn-secondary" onClick={()=>change('stop')}>Stop checks and alerts</button>}
+        <button disabled={busy} className="btn-secondary" onClick={()=>change('status')}>Check status</button>
+      </div>
+    </div>}
+  </details>;
+}

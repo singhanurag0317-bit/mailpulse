@@ -58,3 +58,22 @@ do $$ begin
      (select count(*) from public.member_reminders) <> 1 then raise exception 'User removal failed'; end if;
 end $$;
 rollback;
+
+reset role;
+create role service_role nologin bypassrls;
+\ir ../migrations/20261230_member_sync.sql
+set role service_role;
+insert into public.member_sync(owner_id,sealed,cursor_id)
+values('00000000-0000-4000-8000-000000000001','fixture','1');
+do $$ begin
+  if (select count(*) from public.claim_member_sync())<>1 then raise exception 'Claim failed'; end if;
+  if exists(select from public.claim_member_sync()) then raise exception 'Double claim'; end if;
+end $$;
+reset role;
+do $$ begin
+  if has_table_privilege('authenticated','public.member_sync','select,insert,update,delete')
+    or has_table_privilege('anon','public.member_sync','select,insert,update,delete')
+    or has_function_privilege('authenticated','public.claim_member_sync()','execute')
+    or has_function_privilege('anon','public.claim_member_sync()','execute')
+    then raise exception 'Browser role has access to sync'; end if;
+end $$;

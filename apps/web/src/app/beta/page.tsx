@@ -1,3 +1,4 @@
+import {config} from '@/lib/member-server';
 import { notFound } from 'next/navigation';
 import { MemberWorkspace } from './workspace';
 
@@ -12,5 +13,5 @@ export default function Beta() {
       !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url) ||
       !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) ||
       url === process.env.SUPABASE_URL?.replace(/\/+$/, '').toLowerCase()) notFound();
-  return <MemberWorkspace url={url} publishableKey={key}/>;
+  return <MemberWorkspace background={!!config()} url={url} publishableKey={key}/>;
 }

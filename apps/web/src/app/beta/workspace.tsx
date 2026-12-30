@@ -7,11 +7,12 @@ import type { ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { ApplicationTracker } from '@/components/ApplicationTracker';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import {Background,unsubscribeDevice} from './background';
 import { Install } from './install';
 import { MemberInbox } from './inbox';
 import { memberStore } from '@/lib/member-store';
 
-export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:string}) {
+export function MemberWorkspace({url,publishableKey,background}:{background:boolean;url:string;publishableKey:string}) {
   const ref = useRef<SupabaseClient|null>(null);
   const [user,setUser] = useState<User|null>(null);
   const [busy,setBusy] = useState(true);
@@ -58,6 +59,7 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
   async function signOut() {
     setUser(null);
     setBusy(true);
+    if(background)await unsubscribeDevice().catch(()=>setFailure('Check your browser notification settings before sharing this device.'));
     const result = await ref.current?.auth.signOut({scope:'local'});
     if (result?.error) setFailure('Sign-out failed. Reconnect and retry before leaving this device.');
     setBusy(false);
@@ -65,7 +67,7 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
     <WorkspaceHeader actions={user && <button className="icon-button text-xs" onClick={signOut}>Sign out</button>}/>
     <Install/>
-    {user && ref.current ? <Tools key={user.id} client={ref.current} user={user}/> :
+    {user && ref.current ? <Tools background={background} key={user.id} client={ref.current} user={user}/> :
       <main className="unlock-page"><div className="unlock-card">
         <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>
         <div className="unlock-pane p-6">
@@ -78,10 +80,10 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
   </div>;
 }
 
-function Tools({client,user}:{client:SupabaseClient;user:User}) {
+function Tools({client,user,background}:{background:boolean;client:SupabaseClient;user:User}) {
   const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
-  const [tab,setTab] = useState('Tracker');
-  const [visited,setVisited] = useState(false);
+  const [tab,setTab] = useState(new URL(location.href).searchParams.get('view')==='inbox'?'Inbox':'Tracker');
+  const [visited,setVisited] = useState(tab==='Inbox');
   const [items,setItems] = useState<ReminderItem[]>([]);
   const [failure,setFailure] = useState('');
   const revision = useRef(0);
@@ -104,6 +106,7 @@ function Tools({client,user}:{client:SupabaseClient;user:User}) {
       <span className="text-xs text-muted">Private beta · In-app reminders only</span>
     </div>
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
+    {background && <Background client={client}/>}
     {visited && user.email && <div className={tab==='Inbox'?'flex min-h-0 flex-1 flex-col':'hidden'}>
       <MemberInbox email={user.email}/>
     </div>}
