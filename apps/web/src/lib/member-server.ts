@@ -62,16 +62,32 @@ export async function token(secret:string,params:Record<string,string>){
   if(data.scope?.trim()!==scope)throw new BadScope();
   return data;
 }
+export class GmailFailure extends Error {
+  constructor(public status:number){super('Gmail request unavailable');}
+}
 export async function gmail(access:string,path:string){
   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{cache:'no-store',redirect:'error',
     headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(7500)});
   if(r.status===404)throw new Missing();
-  if(!r.ok)throw Error('Inbox unavailable');
+  if(!r.ok)throw new GmailFailure(r.status);
   return r.json();
+}
+// A verified mailbox can still lack a history cursor. Poll only the recent
+// inbox IDs in that case, storing digests so no message text is persisted.
+async function recent(access:string,previous?:string){
+  const page=await gmail(access,'messages?labelIds=INBOX&maxResults=50&fields=messages(id)');
+  const ids:string[]=(page.messages||[]).map((m:{id:string})=>m.id);
+  const seen=new Set(previous?.slice(5).split(','));
+  const next='list:'+ids.map(digest).join(',');
+  return {next,ids:previous?ids.filter(id=>!seen.has(digest(id))):[]};
+}
+export async function baseline(access:string,historyId?:string):Promise<string>{
+  return historyId || (await recent(access)).next;
 }
 // Use history instead of comparing only the newest message. Archiving a message
 // should never trigger a notification about the previous one.
 export async function changes(access:string,cursor:string){
+  if(cursor.startsWith('list:'))return recent(access,cursor);
   const ids=new Set<string>();
   const params=new URLSearchParams({startHistoryId:cursor,historyTypes:'messageAdded',labelId:'INBOX',maxResults:'100'});
   let next=cursor;
@@ -86,7 +102,7 @@ export async function changes(access:string,cursor:string){
       params.set('pageToken',result.nextPageToken);
     }catch(e){
       if(!(e instanceof Missing))throw e;
-      return {next:(await gmail(access,'profile')).historyId,ids:[]};
+      return {next:await baseline(access,(await gmail(access,'profile')).historyId),ids:[]};
     }
   }
   return {next,ids:Array.from(ids).reverse()};

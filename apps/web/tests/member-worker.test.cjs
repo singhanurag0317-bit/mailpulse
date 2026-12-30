@@ -63,3 +63,14 @@ test('callback reports a rejected client safely and stores only a matching grant
   assert.equal(await run(),origin+'/beta?sync=connected');
   assert.equal(writes,1);
 });
+
+test('missing history number sets a quiet baseline, then detects only new messages',async t=>{
+  const {baseline,changes}=require('../.worker-test/lib/member-server.js');
+  let ids=['old1','old2'];
+  t.mock.method(global,'fetch',async()=>Response.json({messages:ids.map(id=>({id}))}));
+  const start=await baseline('fixture');
+  assert.ok(!start.includes('old1'));
+  assert.deepEqual((await changes('fixture',start)).ids,[]);
+  ids=['new','old2'];
+  assert.deepEqual((await changes('fixture',start)).ids,['new']);
+});

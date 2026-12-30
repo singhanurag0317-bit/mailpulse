@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
+import {GmailFailure,baseline,ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -118,17 +118,30 @@ export async function GET(req:NextRequest){
     const grant=await token(c.secret,{code,grant_type:'authorization_code',redirect_uri:redirect,code_verifier:s.verifier});
     if(!grant.refresh_token)return finish('offline');
     step='profile';
-    const profile=await gmail(grant.access_token,'profile');
+    let access=grant.access_token;
+    let profile;
+    try {profile=await gmail(access,'profile');}
+    catch(err){
+      if(err instanceof GmailFailure && ![401,429,500,502,503,504].includes(err.status))throw err;
+      step='refresh';
+      const renewed=await token(c.secret,{grant_type:'refresh_token',refresh_token:grant.refresh_token});
+      access=renewed.access_token;
+      step='profile';
+      profile=await gmail(access,'profile?fields=emailAddress,historyId');
+    }
     if(profile.emailAddress?.toLowerCase()!==s.email)return finish('mismatch');
     const creds:Credentials={email:s.email,refresh:grant.refresh_token};
-    const cursor_id=profile.historyId;
-    if(!cursor_id)return finish('profile');
+    step='baseline';
+    const cursor_id=await baseline(access,profile.historyId);
     step='storage';
     const {error}=await c.db.from('member_sync').upsert({owner_id:s.id,version:crypto.randomUUID(),sealed:seal(c.key,s.id,creds),
       endpoint_hash:null,cursor_id,paused:false,checked_at:new Date().toISOString(),due_at:new Date().toISOString()});
     return finish(error?'storage':'connected');
   }catch(error){
     // Return only fixed labels. Never forward tokens or raw provider responses.
+    if(error instanceof GmailFailure && error.status===403)return finish('forbidden');
+    if(error instanceof GmailFailure && error.status===401)return finish('access');
+    if(error instanceof GmailFailure && error.status===429)return finish('quota');
     if(error instanceof ClientRejected)return finish('client');
     if(error instanceof Revoked)return finish('expired');
     if(error instanceof BadScope)return finish('permission');
