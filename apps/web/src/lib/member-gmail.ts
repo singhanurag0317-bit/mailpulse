@@ -1,0 +1,94 @@
+import { htmlText, previewText, readerDocument } from './mail-reader';
+
+// Public identifier for the beta web client. Never use a client secret in the browser.
+const clientId = '848741686430-fnba5m6u7k1jj6ivt7kp2sq9r431fh5o.apps.googleusercontent.com';
+const scope = 'https://www.googleapis.com/auth/gmail.readonly';
+type Grant = {access_token?:string;expires_in?:number;scope?:string;error?:string};
+type GoogleWindow = Window & { google?: {accounts?: {oauth2?: {
+  initTokenClient(options: {
+    client_id:string;scope:string;login_hint:string;include_granted_scopes:boolean;
+    callback:(result:Grant)=>void;error_callback:()=>void;
+  }):{requestAccessToken():void}
+}}}};
+export class MailboxError extends Error {}
+export class Reconnect extends MailboxError {}
+
+export function authorize(email:string) {
+  return new Promise<Grant>((resolve,reject)=>{
+    const oauth = (window as GoogleWindow).google?.accounts?.oauth2;
+    if (!oauth) return reject(new MailboxError('Google could not load. Reload this page and try again.'));
+    oauth.initTokenClient({
+      client_id:clientId,scope,login_hint:email,include_granted_scopes:false,
+      callback:resolve,
+      error_callback:()=>reject(new MailboxError('Google sign-in closed. Allow pop-ups and try again.')),
+    }).requestAccessToken();
+  });
+}
+
+interface Part {
+  mimeType?:string; filename?:string; body?:{data?:string};
+  headers?:{name:string; value:string}[]; parts?:Part[];
+}
+interface Message { id:string;snippet?:string;internalDate:string;labelIds?:string[];payload?:Part }
+function body(part:Part, type:string):string {
+  if (part.filename) return '';
+  if (part.mimeType===type && part.body?.data) {
+    const bytes=atob(part.body.data.replace(/-/g,'+').replace(/_/g,'/'));
+    return new TextDecoder().decode(Uint8Array.from(bytes,c=>c.charCodeAt(0)));
+  }
+  for (const child of part.parts||[]) {
+    const value=body(child,type);
+    if (value) return value;
+  }
+  return '';
+}
+
+export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
+  const token=grant.access_token;
+  const lifetime=Number(grant.expires_in);
+  if (!token || grant.error || !grant.scope?.split(' ').includes(scope) || !Number.isFinite(lifetime) || lifetime<=30)
+    throw new Reconnect('Read-only access was not granted. Connect Gmail to try again.');
+  const expires=Date.now()+Math.min(lifetime-30,3600)*1000;
+  async function read<T>(path:string):Promise<T> {
+    if (Date.now()>=expires) throw new Reconnect('Your Gmail session expired. Connect again.');
+    const res=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{
+      headers:{Authorization:'Bearer '+token},signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    });
+    if (res.status===401 || res.status===403) throw new Reconnect('Gmail access is unavailable. Check permissions and reconnect.');
+    if (!res.ok) throw new MailboxError(res.status===429?'Gmail is busy. Try again in a minute.':'Unable to load mail. Try again.');
+    return res.json();
+  }
+  const profile=await read<{emailAddress:string}>('profile');
+  if (!email || profile.emailAddress?.toLowerCase()!==email.toLowerCase())
+    throw new Reconnect('Choose the same Gmail address you used to sign in to MailPulse.');
+  return {
+    expires,
+    async list(cursor:string,query:string) {
+      const params=new URLSearchParams({labelIds:'INBOX',maxResults:'15'});
+      if (cursor) params.set('pageToken',cursor);
+      if (query.trim()) params.set('q',query.trim());
+      const page=await read<{messages?:{id:string}[]; nextPageToken?:string}>('messages?'+params);
+      const ids=page.messages||[];
+      const rows=[];
+      for(let i=0;i<ids.length;i+=5) {
+        const batch=await Promise.all(ids.slice(i,i+5).map(async ({id})=>{
+          const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,internalDate,labelIds,snippet,payload(headers)');
+          const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value||'';
+          return {id,subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
+            time:new Date(Number(msg.internalDate)).toISOString(),unread:msg.labelIds?.includes('UNREAD'),
+            snippet:previewText(msg.snippet||'')};
+        }));
+        rows.push(...batch);
+      }
+      return {rows,next:page.nextPageToken||''};
+    },
+    async message(id:string) {
+      const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=full');
+      const html=body(msg.payload||{},'text/html');
+      const text=body(msg.payload||{},'text/plain')||htmlText(html)||'No readable message body.';
+      return {bodyText:text,readerHtml:readerDocument(html,text)};
+    },
+  };
+}
+export type Mailbox = Awaited<ReturnType<typeof openMailbox>>;
+export type Page = Awaited<ReturnType<Mailbox['list']>>;

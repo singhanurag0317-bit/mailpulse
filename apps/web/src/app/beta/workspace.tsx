@@ -7,6 +7,7 @@ import type { ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { ApplicationTracker } from '@/components/ApplicationTracker';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import { MemberInbox } from './inbox';
 import { memberStore } from '@/lib/member-store';
 
 export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:string}) {
@@ -67,7 +68,7 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
         <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>
         <div className="unlock-pane p-6">
           <h1 className="text-3xl">Your MailPulse workspace</h1>
-          <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. This beta uses Google for sign-in only. Gmail and phone alerts are still private.</p>
+          <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. You can connect your Gmail inbox separately for read-only access.</p>
           {failure && <div role="alert" className="mb-4 text-sm font-semibold">{failure}</div>}
           <button disabled={busy} onClick={signIn} className="btn-primary w-full">{busy?'Please wait…':'Continue with Google'}</button>
         </div>
@@ -78,6 +79,7 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
 function Tools({client,user}:{client:SupabaseClient;user:User}) {
   const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
   const [tab,setTab] = useState('Tracker');
+  const [visited,setVisited] = useState(false);
   const [items,setItems] = useState<ReminderItem[]>([]);
   const [failure,setFailure] = useState('');
   const revision = useRef(0);
@@ -100,13 +102,16 @@ function Tools({client,user}:{client:SupabaseClient;user:User}) {
       <span className="text-xs text-muted">Private beta · In-app reminders only</span>
     </div>
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
-    {tab==='Tracker' ? <ApplicationTracker member={store} candidates={[]} onCreateFollowUp={add}/> :
+    {visited && user.email && <div className={tab==='Inbox'?'flex min-h-0 flex-1 flex-col':'hidden'}>
+      <MemberInbox email={user.email}/>
+    </div>}
+    {tab==='Inbox' ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={[]} onCreateFollowUp={add}/> :
       <RemindersPanel member isConnected reminders={items} onCreate={add}
         onToggle={(id,value)=>save(store.change(id,value))} onDelete={id=>save(store.change(id))}/>}
     <nav aria-label="Workspace" className="flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]">
-      {(['Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
+      {(['Inbox','Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
         className="m-1 flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)]"
-        onClick={()=>setTab(label)}>{label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
+        onClick={()=>{if(label==='Inbox') setVisited(true);setTab(label);}}>{label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
     </nav>
   </>;
 }

@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright,expect
-import json,time
+import base64,time
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True)
  for width in [360,1366]:
@@ -7,9 +7,32 @@ with sync_playwright() as pw:
   p.set_default_timeout(9000)
   p.on('pageerror',lambda e: print('ERR',str(e)[:130],flush=True))
   bad=[]
+  reads=[]
   base='http://127.0.0.1:3491/beta'
   def route(r):
    url=r.request.url
+   if url.startswith('https://accounts.google.com/gsi/client'):
+    r.fulfill(content_type='application/javascript',body="""
+      window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>{
+        if(opts.scope!=='https://www.googleapis.com/auth/gmail.readonly'||opts.include_granted_scopes!==false)
+          throw Error('Incorrect permission');
+        opts.callback({access_token:'fixture-gmail',scope:opts.scope,expires_in:3600});
+      }})}}};
+    """);return
+   if url.startswith('https://gmail.googleapis.com/gmail/v1/users/me/'):
+    if r.request.method!='GET' or r.request.headers.get('authorization')!='Bearer fixture-gmail':
+     bad.append(url);r.abort();return
+    reads.append(url)
+    if url.endswith('/profile'): r.fulfill(json={'emailAddress':address})
+    elif '/messages?' in url: r.fulfill(json=dict(messages=[dict(id='m1')]))
+    elif 'format=metadata' in url:
+     r.fulfill(json=dict(id='m1',internalDate='1798588800000',labelIds=['UNREAD'],snippet='Hello &amp; welcome',
+      payload=dict(headers=[dict(name='Subject',value='Mail for '+name),dict(name='From',value='Fictional sender')])))
+    elif 'format=full' in url:
+     html=b'<p>Hello from the test inbox</p><script>window.alert(1)</script><a href="https://example.org/">Details</a>'
+     r.fulfill(json=dict(payload=dict(mimeType='text/html',body=dict(data=base64.urlsafe_b64encode(html).decode()))))
+    else:bad.append(url);r.abort()
+    return
    if '/api/' in url: bad.append(url);r.abort();return
    if 'sandbox-member.supabase.co' not in url: r.continue_();return
    if '/authorize?' in url: r.fulfill(body='Mock Google sign in');return
@@ -38,6 +61,21 @@ with sync_playwright() as pw:
    expect(p.get_by_text('Company '+name,exact=True)).to_be_visible()
    p.get_by_role('button',name='Reminders',exact=True).click()
    expect(p.get_by_text('Call '+name,exact=True)).to_be_visible()
+   p.get_by_role('button',name='Inbox',exact=True).click()
+   connect=p.get_by_role('button',name='Connect Gmail')
+   expect(connect).to_be_enabled()
+   address='wrong@example.org'
+   reads.clear()
+   connect.click()
+   expect(p.get_by_text('Choose the same Gmail address',exact=False)).to_be_visible()
+   assert len(reads)==1 and reads[0].endswith('/profile')
+   address=user['email']
+   connect.click()
+   p.get_by_text('Mail for '+name,exact=True).click()
+   frame=p.frame_locator('iframe[title="Email content"]')
+   expect(frame.get_by_role('link',name='Details')).to_have_attribute('href','https://example.org/')
+   expect(frame.locator('script')).to_have_count(0)
+   assert not p.evaluate("JSON.stringify([localStorage, sessionStorage]).includes('fixture-gmail')")
    p.get_by_role('button',name='Sign out').click()
    expect(p.get_by_role('button',name='Continue with Google')).to_be_enabled()
    assert 'Company '+name not in p.locator('body').inner_text()
