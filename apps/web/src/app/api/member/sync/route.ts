@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '@/lib/member-server';
+import {publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
