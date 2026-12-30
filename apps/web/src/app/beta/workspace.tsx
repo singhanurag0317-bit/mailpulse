@@ -7,6 +7,7 @@ import type { ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { ApplicationTracker } from '@/components/ApplicationTracker';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import { Install } from './install';
 import { MemberInbox } from './inbox';
 import { memberStore } from '@/lib/member-store';
 
@@ -63,6 +64,7 @@ export function MemberWorkspace({url,publishableKey}:{url:string;publishableKey:
   }
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
     <WorkspaceHeader actions={user && <button className="icon-button text-xs" onClick={signOut}>Sign out</button>}/>
+    <Install/>
     {user && ref.current ? <Tools key={user.id} client={ref.current} user={user}/> :
       <main className="unlock-page"><div className="unlock-card">
         <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>

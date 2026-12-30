@@ -51,6 +51,26 @@ export function MemberInbox({email}:{email:string}) {
       else setError(e instanceof MailboxError ? e.message : 'Gmail could not load. Please retry.');
     } finally { if(current===epoch.current) setBusy(false); }
   }
+  useEffect(()=>{
+    if (!mail || selected || busy || query || applied || error) return;
+    let active=true,checking=false;
+    const check=async()=>{
+      if (document.hidden || checking || !active) return;
+      checking=true;
+      const current=epoch.current;
+      try {
+        const id=await mail.newest();
+        if(active && epoch.current===current && page.rows[0]?.id!==id)
+          void run(()=>mail.list('',''),setPage);
+      } catch(e) {
+        if(active && epoch.current===current && e instanceof Reconnect) clear(e.message);
+      } finally {checking=false;}
+    };
+    const timer=setInterval(check,30000);
+    document.addEventListener('visibilitychange',check);
+    window.addEventListener('online',check);
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
+  },[mail,selected,busy,query,applied,error,page]);
   function connect() {
     controller.current?.abort();
     const session=new AbortController();

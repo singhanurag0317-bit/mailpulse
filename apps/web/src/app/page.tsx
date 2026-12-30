@@ -49,11 +49,13 @@ function PhonePreview() {
   );
 }
 
+const beta = process.env.MAILPULSE_MEMBER_BETA === 'enabled' && !!process.env.MAILPULSE_MEMBER_URL && !!process.env.MAILPULSE_MEMBER_PUBLISHABLE_KEY;
+const signIn = beta?'/beta':'/inbox';
 function MobileLink() {
   return (
     <a className={styles.qr} href="#mobile">
-      <Image src="/mobile-qr.svg" alt="" width={82} height={82} unoptimized/>
-      <span><b>MailPulse for Android</b><small>Scan for mobile access</small></span>
+      <Image src={beta?"/member-qr.svg":"/mobile-qr.svg"} alt="" width={82} height={82} unoptimized/>
+      <span><b>{beta?'App for mobile':'MailPulse for Android'}</b><small>Scan for mobile access</small></span>
     </a>
   );
 }
@@ -78,12 +80,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <a href="#features">Features</a>
           <a href="#mobile">Mobile app</a>
           <a href="/privacy">Privacy</a>
-          <a className={styles.signin} href="/inbox">Sign in <ArrowRight size={15}/></a>
+          <a className={styles.signin} href={signIn}>Sign in <ArrowRight size={15}/></a>
           <details className={styles.menu}>
             <summary aria-label="Menu"><Menu size={24}/></summary>
             <div>
               <a href="#features">Features</a><a href="#mobile">Mobile app</a>
-              <a href="/privacy">Privacy</a><a href="/demo">Explore demo</a><a href="/inbox">Sign in</a>
+              <a href="/privacy">Privacy</a><a href="/demo">Explore demo</a><a href={signIn}>Sign in</a>
             </div>
           </details>
         </nav>
@@ -95,12 +97,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <h1>Your inbox,<br/>wherever<br/>you are.</h1>
               <p>Start on your laptop. Pick up on your phone with the same inbox, reminders and applications.</p>
               <div className={styles.desktopActions}>
-                <a className={styles.primary} href="#start">Get started <ArrowRight size={18}/></a>
+                <a className={styles.primary} href={beta?signIn:"#start"}>Get started <ArrowRight size={18}/></a>
                 <a className={styles.secondary} href="/demo"><Play size={15}/> Explore demo</a>
               </div>
               <div className={styles.phoneActions}>
-                <a className={styles.primary} href="#mobile">Get the Android app <ArrowRight size={17}/></a>
-                <a className={styles.secondary} href="#start">Continue in browser <ArrowRight size={16}/></a>
+                <a className={styles.primary} href={beta?signIn:"#mobile"}>{beta?"Install mobile app":"Get the Android app"} <ArrowRight size={17}/></a>
+                <a className={styles.secondary} href={beta?signIn:"#start"}>Continue in browser <ArrowRight size={16}/></a>
               </div>
               <MobileLink/>
             </div>
@@ -110,27 +112,33 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className={styles.wrap}>
           <section id="features" className={styles.features}>
             <h2>What you can do with MailPulse</h2>
-            <div>{features.map(([Icon, title, body]) => (
+            <div> {(beta?[
+              [Inbox,'Your inbox','Read and search your own Gmail messages with optional read-only access.'],
+              [BriefcaseBusiness,'Application tracker','Keep your applications and interview stages in one place.'],
+              [CalendarClock,'Follow-up reminders','Set private reminders and check them in your workspace.'],
+            ] as const:features).map(([Icon, title, body]) => (
               <article key={title}><Icon size={24}/><h3>{title}</h3><p>{body}</p></article>
             ))}</div>
           </section>
           <section id="mobile" className={styles.info}>
             <div>
               <Bell size={24}/>
-              <h2>MailPulse for Android</h2>
+              {beta?<><h2>App for mobile</h2>
+              <p>Open the beta on Android or iPhone and choose Install MailPulse on your phone. You can also keep using the browser.</p>
+              <a href="/beta">Open the beta <ArrowRight size={16}/></a></>:<><h2>MailPulse for Android</h2>
               <p>The Android app is in private testing. Public downloads aren’t available yet. You can explore the demo in your phone’s browser on Android or iPhone.</p>
-              <a href="/demo">Explore demo <ArrowRight size={16}/></a>
+              <a href="/demo">Explore demo <ArrowRight size={16}/></a></>}
             </div>
             <MobileLink/>
           </section>
           <section id="start" className={styles.info}>
             <div>
               <h2>Get started</h2>
-              <p>Try the sample inbox without connecting Gmail. The live inbox is currently reserved for the owner and requires an access key.</p>
+              {beta?<p>Sign in with Google for your own tracker and reminders. Connect one Gmail account for read-only access.</p>:<p>Try the sample inbox without connecting Gmail. The live inbox is currently reserved for the owner and requires an access key.</p>}
             </div>
             <div className={styles.actions}>
               <a className={styles.primary} href="/demo"><Play size={15}/> Explore demo</a>
-              <a className={styles.secondary} href="/inbox">Sign in <ArrowRight size={16}/></a>
+              <a className={styles.secondary} href={signIn}>Sign in <ArrowRight size={16}/></a>
             </div>
           </section>
           <footer>

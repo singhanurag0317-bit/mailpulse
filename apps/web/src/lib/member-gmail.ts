@@ -63,6 +63,10 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
     throw new Reconnect('Choose the same Gmail address you used to sign in to MailPulse.');
   return {
     expires,
+    async newest() {
+      const result=await read<{messages?:{id:string}[]}>('messages?labelIds=INBOX&maxResults=1&fields=messages(id)');
+      return result.messages?.[0]?.id;
+    },
     async list(cursor:string,query:string) {
       const params=new URLSearchParams({labelIds:'INBOX',maxResults:'15'});
       if (cursor) params.set('pageToken',cursor);

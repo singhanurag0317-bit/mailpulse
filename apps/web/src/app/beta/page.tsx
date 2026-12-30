@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { MemberWorkspace } from './workspace';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { robots: { index: false, follow: false } };
+export const metadata = { manifest:'/member.webmanifest', icons:{apple:'/beta/icon?size=192'}, robots: { index: false, follow: false } };
 
 export default function Beta() {
   const url = process.env.MAILPULSE_MEMBER_URL;
