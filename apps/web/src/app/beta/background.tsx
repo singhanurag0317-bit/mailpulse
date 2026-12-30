@@ -3,6 +3,18 @@
 import {useEffect,useState} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
 
+const issues:Record<string,string>={
+  client:'Google rejected the beta OAuth client. The owner needs to check the Google client secret.',
+  expired:'The Google authorization code expired or was rejected. Start again.',
+  permission:'Google did not return the expected read-only Gmail permission.',
+  offline:'Google did not grant offline access. Reconnect and allow background checks.',
+  session:'The connection session was lost. Keep cookies enabled and start again in this browser.',
+  cancelled:'The connection was cancelled or timed out.',
+  profile:'Could not verify your Gmail address. Check that this account has Gmail access.',
+  mismatch:'Select the Gmail account you signed in with.',
+  storage:'Unable to save the encrypted connection. Please try again later.',
+  exchange:'Could not complete authorization with Google. Try again later.',
+};
 type Status={enabled:boolean;paused:boolean;checked?:string;push:string;subscribed:boolean};
 export async function unsubscribeDevice(){
   if(!('serviceWorker' in navigator))return;
@@ -29,7 +41,7 @@ export function Background({client}:{client:SupabaseClient}){
   useEffect(()=>{
     let live=true;
     const result=new URL(location.href).searchParams.get('sync');
-    if(result && result!=='connected')setError(result==='mismatch'?'Select the Gmail account you signed in with.':'Background access was not enabled. Try again.');
+    if(result && result!=='connected')setError(Object.hasOwn(issues,result)?issues[result]:'Background access was not enabled. Try again.');
     if(result)history.replaceState(null,'','/beta');
     void request('status').then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
     return ()=>{live=false;};

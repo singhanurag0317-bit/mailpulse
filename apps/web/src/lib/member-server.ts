@@ -29,7 +29,7 @@ export function workerConfig(){
     !e.MEMBER_DATABASE_SECRET || !e.MEMBER_SYNC_KEY ||
     !/^[a-f0-9]{64}$/i.test(e.MEMBER_SYNC_KEY)||!e.MEMBER_CRON_KEY||e.MEMBER_CRON_KEY.length<32) return null;
   return {db:createClient(e.MAILPULSE_MEMBER_URL,e.MEMBER_DATABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false}}),
-    key:Buffer.from(e.MEMBER_SYNC_KEY,'hex'),secret:e.MEMBER_GOOGLE_SECRET || '',cron:e.MEMBER_CRON_KEY};
+    key:Buffer.from(e.MEMBER_SYNC_KEY,'hex'),secret:e.MEMBER_GOOGLE_SECRET?.trim() || '',cron:e.MEMBER_CRON_KEY};
 }
 export function config(){
   const c=workerConfig();
@@ -49,13 +49,17 @@ export function unseal<T>(key:Buffer,context:string,value:string):T{
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8'));
 }
 export class Missing extends Error {}
+export class ClientRejected extends Error {}
+export class BadScope extends Error {}
 export class Revoked extends Error {}
 export async function token(secret:string,params:Record<string,string>){
   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',cache:'no-store',redirect:'error',
     signal:AbortSignal.timeout(7500),body:new URLSearchParams({...params,client_id:clientId,client_secret:secret})});
   const data=await r.json();
+  if(data.error==='invalid_client'||data.error==='unauthorized_client')throw new ClientRejected();
   if(data.error==='invalid_grant')throw new Revoked();
-  if(!r.ok||!data.access_token||data.scope!==scope)throw Error('Grant failed');
+  if(!r.ok||!data.access_token)throw Error('Grant failed');
+  if(data.scope?.trim()!==scope)throw new BadScope();
   return data;
 }
 export async function gmail(access:string,path:string){

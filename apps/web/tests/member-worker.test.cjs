@@ -33,7 +33,33 @@ test('preview readiness, scheduled job authentication and identity boundaries',a
   assert.equal((await POST(req('wrong'))).status,401);
   assert.deepEqual(await (await POST(req(secret,origin,'tick'))).json(),{checked:0,failed:0});
   const invalid=await GET(new NextRequest(origin+'/api/member/sync?code=invalid&state=bad'));
-  assert.equal(invalid.headers.get('location'),origin+'/beta?sync=failed');
+  assert.equal(invalid.headers.get('location'),origin+'/beta?sync=session');
   assert.equal(calls.filter(([,p])=>p.endsWith('claim_member_sync')).length,1);
   assert.equal(calls.filter(([h])=>h.includes('google')).length,0);
+});
+
+test('callback reports a rejected client safely and stores only a matching grant', async t=>{
+  const {seal,scope}=require('../.worker-test/lib/member-server.js');
+  const key=randomBytes(32);
+  Object.assign(process.env,{VERCEL_ENV:'preview',MAILPULSE_MEMBER_BETA:'enabled',MAILPULSE_MEMBER_URL:'https://quiozhzhcbfniisuegfv.supabase.co',MEMBER_DATABASE_SECRET:'sb_secret_fixture',MEMBER_GOOGLE_SECRET:' fixture  ',MEMBER_SYNC_KEY:key.toString('hex'),MEMBER_CRON_KEY:randomBytes(32).toString('hex')});
+  const state=seal(key,'__Host-mp-sync',{state:'test',id:'usr',email:'beta@example.org',verifier:'fixture',until:Date.now()+60000});
+  let reject=true,writes=0;
+  t.mock.method(global,'fetch',async(input,options)=>{
+    const url=new URL(input.url||input);
+    if(url.hostname==='oauth2.googleapis.com'){
+      assert.equal(options.body.get('client_secret'),'fixture');
+      return reject?Response.json({error:'invalid_client',error_description:'private'},{status:401}):Response.json({access_token:'stub',refresh_token:'sensitive-refresh',scope});
+    }
+    if(url.hostname==='gmail.googleapis.com')return Response.json({emailAddress:'beta@example.org',historyId:'42'});
+    assert.equal(url.pathname,'/rest/v1/member_sync');
+    assert.equal(options.body.includes('sensitive-refresh'),false);
+    writes++;
+    return new Response(null,{status:201});
+  });
+  const run=async()=> (await GET(new NextRequest(origin+'/api/member/sync?code=fixture&state=test',{headers:{cookie:'__Host-mp-sync='+state}}))).headers.get('location');
+  assert.equal(await run(),origin+'/beta?sync=client');
+  assert.equal(writes,0);
+  reject=false;
+  assert.equal(await run(),origin+'/beta?sync=connected');
+  assert.equal(writes,1);
 });

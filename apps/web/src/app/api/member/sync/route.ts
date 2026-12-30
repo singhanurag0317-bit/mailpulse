@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
+import {ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -109,19 +109,29 @@ export async function GET(req:NextRequest){
     res.headers.set('Referrer-Policy','no-referrer');
     return res;
   };
+  let step='session';
   try {
     const s=unseal<State>(c.key,cookie,req.cookies.get(cookie)?.value||'');
     const code=req.nextUrl.searchParams.get('code');
     if(!code||s.state!==req.nextUrl.searchParams.get('state')||Date.now()>s.until)return finish('cancelled');
+    step='exchange';
     const grant=await token(c.secret,{code,grant_type:'authorization_code',redirect_uri:redirect,code_verifier:s.verifier});
-    if(!grant.refresh_token)return finish('failed');
+    if(!grant.refresh_token)return finish('offline');
+    step='profile';
     const profile=await gmail(grant.access_token,'profile');
     if(profile.emailAddress?.toLowerCase()!==s.email)return finish('mismatch');
     const creds:Credentials={email:s.email,refresh:grant.refresh_token};
     const cursor_id=profile.historyId;
-    if(!cursor_id)return finish('failed');
+    if(!cursor_id)return finish('profile');
+    step='storage';
     const {error}=await c.db.from('member_sync').upsert({owner_id:s.id,version:crypto.randomUUID(),sealed:seal(c.key,s.id,creds),
       endpoint_hash:null,cursor_id,paused:false,checked_at:new Date().toISOString(),due_at:new Date().toISOString()});
-    return finish(error?'failed':'connected');
-  }catch{return finish('failed');}
+    return finish(error?'storage':'connected');
+  }catch(error){
+    // Return only fixed labels. Never forward tokens or raw provider responses.
+    if(error instanceof ClientRejected)return finish('client');
+    if(error instanceof Revoked)return finish('expired');
+    if(error instanceof BadScope)return finish('permission');
+    return finish(step);
+  }
 }
