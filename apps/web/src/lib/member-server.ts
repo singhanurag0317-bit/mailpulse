@@ -34,6 +34,7 @@ export function unseal<T>(key:Buffer,context:string,value:string):T{
   decipher.setAuthTag(bytes.subarray(12,28));
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8'));
 }
+export class Missing extends Error {}
 export class Revoked extends Error {}
 export async function token(secret:string,params:Record<string,string>){
   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',cache:'no-store',redirect:'error',
@@ -46,10 +47,40 @@ export async function token(secret:string,params:Record<string,string>){
 export async function gmail(access:string,path:string){
   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{cache:'no-store',redirect:'error',
     headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(7500)});
+  if(r.status===404)throw new Missing();
   if(!r.ok)throw Error('Inbox unavailable');
   return r.json();
 }
-export async function latest(access:string):Promise<string>{
-  const page=await gmail(access,'messages?labelIds=INBOX&maxResults=1&fields=messages(id)');
-  return page.messages?.[0]?.id||'';
+// Use history instead of comparing only the newest message. Archiving a message
+// should never trigger a notification about the previous one.
+export async function changes(access:string,cursor:string){
+  const ids=new Set<string>();
+  const params=new URLSearchParams({startHistoryId:cursor,historyTypes:'messageAdded',labelId:'INBOX',maxResults:'100'});
+  let next=cursor;
+  for(let page=0;page<4;page++){
+    try{
+      const result=await gmail(access,'history?'+params);
+      for(const entry of result.history||[]){
+        next=entry.id;
+        for(const event of entry.messagesAdded||[])if(event.message?.id)ids.add(event.message.id);
+      }
+      if(!result.nextPageToken){next=result.historyId||next;break;}
+      params.set('pageToken',result.nextPageToken);
+    }catch(e){
+      if(!(e instanceof Missing))throw e;
+      return {next:(await gmail(access,'profile')).historyId,ids:[]};
+    }
+  }
+  return {next,ids:Array.from(ids).reverse()};
+}
+export async function previews(access:string,ids:string[]){
+  const rows=await Promise.all(ids.slice(0,10).map(async id=>{
+    try{
+      const msg=await gmail(access,'messages/'+encodeURIComponent(id)+'?format=metadata&fields=internalDate,labelIds,snippet');
+      if(msg.labelIds?.includes('INBOX') && msg.labelIds.includes('UNREAD') && !msg.labelIds.includes('SENT') && Number(msg.internalDate)>Date.now()-600000)
+        return String(msg.snippet||'New email').slice(0,140);
+    }catch(e){if(!(e instanceof Missing))throw e;}
+    return '';
+  }));
+  return rows.filter(Boolean);
 }

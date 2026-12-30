@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {clientId,config,Credentials,digest,gmail,latest,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '@/lib/member-server';
+import {clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '@/lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -20,14 +20,14 @@ async function check(c:Settings,row:Job){
     if(error)throw Error();
     if(!data.user.email_confirmed_at||data.user.email?.toLowerCase()!==creds.email)throw new Revoked();
     const auth=await token(c.secret,{grant_type:'refresh_token',refresh_token:creds.refresh});
-    const current=await latest(auth.access_token);
-    if(current && current!==row.cursor_id && creds.device){
-      const msg=await gmail(auth.access_token,'messages/'+encodeURIComponent(current)+'?format=metadata&fields=internalDate,labelIds,snippet');
-      if(msg.labelIds?.includes('UNREAD') && !msg.labelIds.includes('SENT') && Number(msg.internalDate)>Date.now()-600000){
+    const {next:current,ids}=await changes(auth.access_token,row.cursor_id);
+    if(ids.length && creds.device){
+      const messages=await previews(auth.access_token,ids);
+      if(messages.length){
         const live=await c.db.from('member_sync').select('version').eq('owner_id',id).eq('version',row.version).maybeSingle();
         if(live.error || !live.data || !push()) throw Error();
         try {
-          await webpush.sendNotification(subscription.parse(creds.device),JSON.stringify({tag:digest(id+current),body:String(msg.snippet||'New email').slice(0,140)}),
+          await webpush.sendNotification(subscription.parse(creds.device),JSON.stringify({tag:digest(id+current),body:(messages.length>1?'Multiple new messages · ':'')+messages[0]}),
             {TTL:120,timeout:5000,vapidDetails:{subject:'mailto:singhanurag0317@gmail.com',publicKey:push(),privateKey:process.env.MEMBER_VAPID_PRIVATE!}});
         }catch(err){
           if(![404,410].includes((err as {statusCode:number}).statusCode))throw err;
@@ -109,7 +109,8 @@ export async function GET(req:NextRequest){
     const profile=await gmail(grant.access_token,'profile');
     if(profile.emailAddress?.toLowerCase()!==s.email)return finish('mismatch');
     const creds:Credentials={email:s.email,refresh:grant.refresh_token};
-    const cursor_id=await latest(grant.access_token);
+    const cursor_id=profile.historyId;
+    if(!cursor_id)return finish('failed');
     const {error}=await c.db.from('member_sync').upsert({owner_id:s.id,version:crypto.randomUUID(),sealed:seal(c.key,s.id,creds),
       endpoint_hash:null,cursor_id,paused:false,checked_at:new Date().toISOString(),due_at:new Date().toISOString()});
     return finish(error?'failed':'connected');

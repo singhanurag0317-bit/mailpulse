@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {randomBytes}=require('node:crypto');
-const {seal,unseal,config,subscription,token,Revoked,latest,scope}=require('../.test-build/member-server.js');
+const {seal,unseal,config,subscription,token,Revoked,changes,previews,scope}=require('../.test-build/member-server.js');
 test('encrypted grant cannot be reused for another user',()=>{
   const key=randomBytes(32),data={refresh:'fixture-credential'};
   const sealed=seal(key,'a',data);
@@ -22,16 +22,20 @@ test('only browser push endpoints are accepted',()=>{
     assert.equal(subscription.safeParse({keys,endpoint}).success,false);
   assert.ok(subscription.safeParse({keys,endpoint:'https://fcm.googleapis.com/fcm/send/abc:123'}).success);
 });
-test('worker checks only the newest ID and rejects revoked or excessive grants',async t=>{
+test('worker handles multiple arrivals and rejects revoked or excessive grants',async t=>{
   const mock=t.mock.method(global,'fetch',async(url,options)=>{
     assert.equal(options.redirect,'error');
     assert.equal(options.cache,'no-store');
     if(url.includes('/token'))return Response.json({error:'invalid_grant'},{status:400});
     assert.equal(options.headers.Authorization,'Bearer sample');
-    assert.match(url,/maxResults=1/);
-    return Response.json({messages:[{id:'new'}]});
+    if(url.includes('/messages/'))return Response.json({labelIds:url.includes('read?')?['INBOX']:['INBOX','UNREAD'],internalDate:Date.now(),snippet:'test'});
+    if(url.includes('pageToken=second'))return Response.json({historyId:'14',history:[{id:'13',messagesAdded:[{message:{id:'new2'}},{message:{id:'read'}}]}]});
+    assert.match(url,/startHistoryId=10/);
+    return Response.json({history:[{id:'11',messagesAdded:[{message:{id:'new1'}},{message:{id:'new2'}}]}],nextPageToken:'second'});
   });
-  assert.equal(await latest('sample'),'new');
+  const batch=await changes('sample','10');
+  assert.deepEqual(batch,{next:'14',ids:['read','new2','new1']});
+  assert.deepEqual(await previews('sample',batch.ids),['test','test']);
   await assert.rejects(token('fixture',{}),Revoked);
   mock.mock.mockImplementation(async()=>Response.json({access_token:'fixture',scope:scope+' other'}));
   await assert.rejects(token('fixture',{}));

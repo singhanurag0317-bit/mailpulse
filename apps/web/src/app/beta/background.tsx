@@ -59,7 +59,7 @@ export function Background({client}:{client:SupabaseClient}){
     <summary className="cursor-pointer font-semibold">Background checks · {status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
     {error&&<p role="alert">{error}</p>}
     {status && <div className="my-2 space-y-2">
-      <p>Check for new mail while the app is closed. MailPulse stores an encrypted Google credential and the latest message ID. Checks continue after sign-out. Stop checks to remove the saved connection and phone alerts.</p>
+      <p>Check for new mail while the app is closed. MailPulse stores an encrypted Google credential and a mailbox change number. Checks continue after sign-out. Stop checks to remove the saved connection and phone alerts.</p>
       {status.enabled&&status.checked&&<p>Last check · {new Date(status.checked).toLocaleString()}</p>}
       {status.enabled&&status.push&&('PushManager' in window)&&('Notification' in window)&&<>
         <p>Show new email previews on this device, including its lock screen. Only one device can receive alerts at a time.</p>
