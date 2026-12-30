@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright,expect
-import base64,time
+import base64,time,struct
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True)
  for width in [360,1366]:
@@ -49,6 +49,15 @@ with sync_playwright() as pw:
    bad.append(url);r.abort()
   p.route('**/*',route)
   p.goto(base)
+  manifest=p.locator('link[rel="manifest"]').get_attribute('href')
+  assert manifest=='/member.webmanifest',manifest
+  app=p.request.get('http://127.0.0.1:3491'+manifest).json()
+  assert app['start_url']=='/beta' and app['scope']=='/beta' and app['display']=='standalone'
+  for icon in app['icons']:
+   png=p.request.get('http://127.0.0.1:3491'+icon['src'])
+   assert png.ok and png.headers['content-type'].startswith('image/png'),png.status
+   assert '%dx%d'%struct.unpack('>II',png.body()[16:24])==icon['sizes']
+  assert p.request.post('http://127.0.0.1:3491/api/member/sync?action=status').status==503
   p.get_by_role('button',name='Continue with Google').click()
   p.wait_for_url('**/auth/v1/authorize**')
   assert 'code_challenge=' in p.url and 'provider=google' in p.url and 'gmail' not in p.url
