@@ -337,3 +337,21 @@ test('data tables preserve links and stack with safe labels without changing lay
   assert.equal(doc.match(/href="/g).length, 2);
   assert.doesNotMatch(doc, /View link/);
 });
+
+test('a throttled mailbox stops after the current batch and preserves the cursor during cooldown', async()=>{
+  let reads=0;
+  const f=fixture({inbox:Array.from({length:20},(_,i)=>'t'+i),getThread:()=>{
+    reads++;
+    throw new GmailReadError(403,'rate limit');
+  }});
+  const [first]=await syncAllGmailAccounts();
+  assert.equal(reads,4);
+  assert.match(first.error,/^Gmail cooldown until /);
+  assert.equal(f.rows.email_accounts[0].sync_history_id,'100');
+  const [again]=await syncAllGmailAccounts({fullRefresh:true});
+  assert.equal(again.error,first.error);
+  assert.equal(reads,4);
+  f.rows.email_accounts[0].sync_error='Gmail cooldown until 2020-01-01T00:00:00.000Z UTC.';
+  await syncAllGmailAccounts();
+  assert.equal(reads,8);
+});
