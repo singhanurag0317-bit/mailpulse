@@ -33,7 +33,12 @@ with sync_playwright() as pw:
       payload=dict(headers=[dict(name='Subject',value='Mail for '+name),dict(name='From',value='Fictional sender')])))
     elif 'format=full' in url:
      html=b'<p>Hello from the test inbox</p><script>window.alert(1)</script><a href="https://example.org/">Details</a>'
-     r.fulfill(json=dict(payload=dict(mimeType='text/html',body=dict(data=base64.urlsafe_b64encode(html).decode()))))
+     r.fulfill(json=dict(payload=dict(parts=[
+      dict(mimeType='text/html',body=dict(data=base64.urlsafe_b64encode(html).decode())),
+      dict(parts=[dict(filename='notes.txt',body=dict(attachmentId='part1',size=5)),
+                  dict(filename='small.txt',body=dict(data='aGk=',size=2)),
+                  dict(filename='large.bin',body=dict(attachmentId='large',size=11000000))])])))
+    elif url.endswith('/messages/m1/attachments/part1'): r.fulfill(json=dict(data='aGVsbG8='))
     else:bad.append(url);r.abort()
     return
    if '/api/' in url: bad.append(url);r.abort();return
@@ -102,6 +107,14 @@ with sync_playwright() as pw:
    frame=p.frame_locator('iframe[title="Email content"]')
    expect(frame.get_by_role('link',name='Details')).to_have_attribute('href','https://example.org/')
    expect(frame.locator('script')).to_have_count(0)
+   assert not any('/attachments/' in u for u in reads)
+   expect(p.get_by_text('Over 10 MB · Use Gmail')).to_be_visible()
+   for filename,expected in [('small.txt',b'hi'),('notes.txt',b'hello')]:
+    with p.expect_download() as pending:
+     p.get_by_role('button',name='Download '+filename).click()
+    assert pending.value.suggested_filename==filename
+    assert pending.value.path().read_bytes()==expected
+   assert sum('/attachments/' in u for u in reads)==1
    assert not p.evaluate("JSON.stringify([localStorage, sessionStorage]).includes('fixture-gmail')")
    p.get_by_role('button',name='Sign out').click()
    expect(p.get_by_role('button',name='Continue with Google')).to_be_enabled()

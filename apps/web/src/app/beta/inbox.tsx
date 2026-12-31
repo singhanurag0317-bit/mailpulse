@@ -77,6 +77,17 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
     window.addEventListener('online',check);
     return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
   },[activeTab,filter,mail,selected,busy,query,applied,error,page]);
+  function saveFile(file:Awaited<ReturnType<Mailbox['message']>>['files'][number]){
+    if(busy || !activeTab)return;
+    void run(file.download,blob=>{
+      const link=document.createElement('a');
+      const url=URL.createObjectURL(blob);
+      link.href=url;
+      link.download=file.name;
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    });
+  }
   function connect() {
     controller.current?.abort();
     const session=new AbortController();
@@ -112,12 +123,22 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
         <button onClick={connect} disabled={busy||!ready} className="btn-primary w-full disabled:opacity-50">{busy?'Connecting…':'Connect Gmail'}</button>
         {busy && <button className="btn-secondary w-full" onClick={()=>clear()}>Cancel</button>}
       </div> : selected && content ? <>
-        <button className="btn-secondary" onClick={()=>{setSelected(undefined);setContent(undefined);}}>‹ Back</button>
+        <button className="btn-secondary" disabled={busy} onClick={()=>{setError('');setSelected(undefined);setContent(undefined);}}>‹ Back</button>
         <h2 className="break-words text-2xl font-bold">{selected.subject}</h2>
         <article className="rounded-xl border border-line bg-panel p-3.5">
           <p className="break-all font-semibold">{selected.from}</p>
           <p className="text-sm text-muted">{formatRelativeTime(selected.time)}</p>
           <MessageBody message={content}/>
+          {content.files.length>0 && <section aria-label="Attachments" className="mt-4 space-y-2 border-t border-line pt-3">
+            <h3 className="text-sm font-semibold">Attachments · {content.files.length}</h3>
+            {content.files.map((file,i)=><div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-panel p-2">
+              <span className="min-w-0 flex-1 break-all text-sm"><bdi>{file.name}</bdi>
+                {file.size!==undefined && <span className="block text-xs text-muted">{Math.ceil(file.size/1024).toLocaleString()} KB</span>}
+              </span>
+              {file.tooLarge?<span className="text-xs text-muted">Over 10 MB · Use Gmail</span>:
+                <button className="btn-secondary" aria-label={'Download '+file.name} disabled={busy} onClick={()=>saveFile(file)}>Download</button>}
+            </div>)}
+          </section>}
         </article>
       </> : <>
         <form className="flex items-center gap-2" onSubmit={e=>{e.preventDefault();load();}}>

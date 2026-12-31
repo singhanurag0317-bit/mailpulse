@@ -26,10 +26,35 @@ export function authorize(email:string) {
 }
 
 interface Part {
-  mimeType?:string; filename?:string; body?:{data?:string};
+  mimeType?:string; filename?:string; body?:{data?:string;attachmentId?:string;size?:number};
   headers?:{name:string; value:string}[]; parts?:Part[];
 }
 interface Message { id:string;snippet?:string;internalDate:string;labelIds?:string[];payload?:Part }
+const downloadLimit=10*1024*1024;
+function attachments(part:Part,load:(id:string)=>Promise<{data?:string}>) {
+  const files:{name:string;size?:number;tooLarge:boolean;download:()=>Promise<Blob>}[]=[];
+  function visit(node:Part){
+    const {attachmentId,data,size}=node.body||{};
+    if(node.filename && (attachmentId || data!==undefined)){
+      const name=node.filename.replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[. ]+|[. ]+$/g,'')||'attachment';
+      const tooLarge=(size||0)>downloadLimit;
+      files.push({name,size,tooLarge,async download(){
+        if(tooLarge)throw new MailboxError('Open Gmail to download files over 10 MB.');
+        const raw=attachmentId?(await load(attachmentId)).data:data;
+        if(typeof raw!=='string'||raw.length>4*Math.ceil(downloadLimit/3))
+          throw new MailboxError('Unable to download this file. Open it in Gmail.');
+        const decoded=atob(raw.replace(/-/g,'+').replace(/_/g,'/'));
+        if(decoded.length>downloadLimit || (size!==undefined && decoded.length!==size))
+          throw new MailboxError('Download incomplete. Please try again.');
+        const bytes=new Uint8Array(decoded.length);
+        for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
+        return new Blob([bytes],{type:'application/octet-stream'});
+      }});
+    }else for(const child of node.parts||[])visit(child);
+  }
+  visit(part);
+  return files;
+}
 function body(part:Part, type:string):string {
   if (part.filename) return '';
   if (part.mimeType===type && part.body?.data) {
@@ -104,7 +129,9 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
       const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=full');
       const html=body(msg.payload||{},'text/html');
       const text=body(msg.payload||{},'text/plain')||htmlText(html)||'No readable message body.';
-      return {bodyText:text,readerHtml:readerDocument(html,text)};
+      const files=attachments(msg.payload||{},file=>read<{data?:string}>(
+        'messages/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(file)));
+      return {bodyText:text,readerHtml:readerDocument(html,text),files};
     },
   };
 }
