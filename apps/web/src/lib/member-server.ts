@@ -67,18 +67,30 @@ export async function token(secret:string,params:Record<string,string>){
 function forbiddenReason(body:unknown){
   const value=z.object({error:z.object({
     errors:z.array(z.object({reason:z.string().optional()})).optional(),
-    details:z.array(z.object({reason:z.string().optional()})).optional()
+    details:z.array(z.object({
+      reason:z.string().optional(),
+      metadata:z.object({quota_limit:z.string().optional(),quota_unit:z.string().optional()}).nullish().catch(undefined)
+    })).optional()
   })}).safeParse(body);
   if(!value.success)return 'forbidden';
   const error=value.data.error;
   const reasons=[...error.errors||[],...error.details||[]].map(r=>r.reason);
+  // Prefer an explicit user limit over a generic rate reason in the same response.
+  if(reasons.includes('userRateLimitExceeded'))return 'accountRate';
+  const rate=reasons.some(r=>r==='rateLimitExceeded'||r==='RATE_LIMIT_EXCEEDED');
+  if(rate){
+    for(const detail of error.details||[]){
+      const limit=detail.metadata?.quota_limit||'';
+      const unit=detail.metadata?.quota_unit||'';
+      if(/per[_ -]?user/i.test(limit)||/\{user\}/i.test(unit))return 'accountRate';
+    }
+  }
   for(const reason of reasons){
     switch(reason){
       case 'domainPolicy':case 'ORG_RESTRICTION_VIOLATION':return 'policy';
       case 'accessNotConfigured':case 'SERVICE_DISABLED':return 'service';
       case 'insufficientPermissions':case 'ACCESS_TOKEN_SCOPE_INSUFFICIENT':return 'scope';
       case 'dailyLimitExceeded':case 'quotaExceeded':case 'QUOTA_EXCEEDED':return 'limit';
-      case 'userRateLimitExceeded':return 'accountRate';
       case 'rateLimitExceeded':case 'RATE_LIMIT_EXCEEDED':return 'quota';
       case 'CONSUMER_INVALID':case 'PROJECT_DELETED':return 'project';
     }
@@ -101,7 +113,7 @@ export function throttled(err:unknown):err is GmailFailure{
 // Save only a fixed reason code. Never persist provider messages or email content.
 export function nextDelay(err:GmailFailure,previous=0){
   const count=Math.min(5,previous+1);
-  const reason=err.status===429?'busy':err.category==='accountRate'?'accountRate':'quota';
+  const reason=err.category==='accountRate'?'accountRate':err.status===429?'busy':'quota';
   const delay=Math.max(err.retryAfterMs,Math.min(900000,60000*2**(count-1)));
   return {delay,state:{reason,count}};
 }
@@ -129,7 +141,10 @@ export async function gmail(access:string,path:string){
     const body=await r.json().catch(()=>null);
     throw new GmailFailure(403,forbiddenReason(body),retryDelay(r));
   }
-  if(r.status===429)throw new GmailFailure(429,'quota',retryDelay(r));
+  if(r.status===429){
+    const category=forbiddenReason(await r.json().catch(()=>null));
+    throw new GmailFailure(429,category==='accountRate'?'accountRate':'quota',retryDelay(r));
+  }
   if(!r.ok)throw new GmailFailure(r.status);
   return r.json();
 }

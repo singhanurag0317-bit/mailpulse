@@ -186,3 +186,20 @@ test('previews read sequentially and stop after confirming multiple messages',as
   assert.deepEqual(await previews('fixture',['a','b','c']),['1','2']);
   assert.equal(calls,2);
 });
+
+test('specific user quota details take precedence without retaining private metadata',async t=>{
+  const {gmail,nextDelay}=require('../.worker-test/lib/member-server.js');
+  let status=403,metadata={quota_limit:'UnitsPerMinutePerUser',consumer:'private'};
+  t.mock.method(global,'fetch',async()=>Response.json({error:{errors:[{reason:'rateLimitExceeded'}],
+    details:[{reason:'RATE_LIMIT_EXCEEDED',metadata}]}},{status}));
+  const check=async expected=>assert.rejects(gmail('fixture','history'),err=>
+    nextDelay(err).state.reason===expected && !JSON.stringify(err).includes('private'));
+  await check('accountRate');
+  metadata={quota_limit:'UnitsPerMinute'};
+  await check('quota');
+  status=429;
+  metadata={quota_unit:'1/min/{project}/{user}'};
+  await check('accountRate');
+  metadata={};
+  await check('busy');
+});
