@@ -7,13 +7,16 @@ import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Pag
 import { formatRelativeTime } from '@/lib/format';
 import { MessageBody } from '@/components/MessageBody';
 
+const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachment'};
+type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
-export function MemberInbox({email}:{email:string}) {
+export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) {
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [mail,setMail]=useState<Mailbox|null>(null);
   const [page,setPage]=useState(empty);
+  const [filter,setFilter]=useState<Filter>('All');
   const [query,setQuery]=useState('');
   const [applied,setApplied]=useState('');
   const [selected,setSelected]=useState<Page['rows'][number]>();
@@ -26,7 +29,7 @@ export function MemberInbox({email}:{email:string}) {
     controller.current?.abort();
     controller.current=null;
     setContent(undefined);setSelected(undefined);setMail(null);setPage(empty);
-    setQuery('');setApplied('');setError(message);setBusy(false);
+    setFilter('All');setQuery('');setApplied('');setError(message);setBusy(false);
   }
   useEffect(()=>{
     const leave=()=>clear();
@@ -52,10 +55,10 @@ export function MemberInbox({email}:{email:string}) {
     } finally { if(current===epoch.current) setBusy(false); }
   }
   useEffect(()=>{
-    if (!mail || selected || busy || query || applied || error) return;
+    if (!activeTab || filter!=='All' || !mail || selected || busy || query || applied || error) return;
     let active=true,checking=false;
     const check=async()=>{
-      if (document.hidden || checking || !active) return;
+      if (document.hidden || !navigator.onLine || checking || !active) return;
       checking=true;
       const current=epoch.current;
       try {
@@ -63,14 +66,17 @@ export function MemberInbox({email}:{email:string}) {
         if(active && epoch.current===current && page.rows[0]?.id!==id)
           void run(()=>mail.list('',''),setPage);
       } catch(e) {
-        if(active && epoch.current===current && e instanceof Reconnect) clear(e.message);
+        if(active && epoch.current===current){
+          if(e instanceof Reconnect)clear(e.message);
+          else if(e instanceof MailboxError)setError(e.message);
+        }
       } finally {checking=false;}
     };
     const timer=setInterval(check,30000);
     document.addEventListener('visibilitychange',check);
     window.addEventListener('online',check);
     return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
-  },[mail,selected,busy,query,applied,error,page]);
+  },[activeTab,filter,mail,selected,busy,query,applied,error,page]);
   function connect() {
     controller.current?.abort();
     const session=new AbortController();
@@ -81,11 +87,12 @@ export function MemberInbox({email}:{email:string}) {
       return {inbox,first:await inbox.list('','')};
     },({inbox,first})=>{setMail(inbox);setPage(first);});
   }
-  function load(cursor='') {
-    if(!mail) return;
-    const search=cursor?applied:query;
-    void run(()=>mail.list(cursor,search),next=>{
-      setApplied(search);
+  function load(cursor='',choice:Filter=filter,term=query) {
+    if(!mail||busy) return;
+    const search=cursor?applied:term;
+    const expression=[filters[choice],search.trim()].filter(Boolean).join(' ');
+    void run(()=>mail.list(cursor,expression),next=>{
+      setFilter(choice);setApplied(search);
       setPage(cursor?{...next,rows:[...page.rows,...next.rows]}:next);
     });
   }
@@ -116,12 +123,17 @@ export function MemberInbox({email}:{email:string}) {
         <form className="flex items-center gap-2" onSubmit={e=>{e.preventDefault();load();}}>
           <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-panel px-3">
             <Search size={18}/><input aria-label="Search inbox" placeholder="Search inbox" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent"/>
-            {query && <button type="button" aria-label="Clear search" onClick={()=>setQuery('')}><X size={18}/></button>}
+            {query && <button type="button" aria-label="Clear search" onClick={()=>{setQuery('');if(applied)load('',filter,'');}} disabled={busy}><X size={18}/></button>}
           </div>
           <button className="btn-secondary flex min-h-11 items-center gap-1" disabled={busy}>{applied===query?<><RefreshCw size={16}/>Refresh</>:'Search'}</button>
         </form>
+        <div role="group" aria-label="Inbox filters" className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-panel p-1">
+          {(Object.keys(filters) as Filter[]).map(label=><button key={label} type="button" disabled={busy}
+            aria-pressed={filter===label} onClick={()=>{if(label!==filter||query!==applied)load('',label);}}
+            className="min-h-11 rounded-xl text-xs font-semibold text-muted aria-pressed:bg-ink aria-pressed:text-canvas sm:text-sm">{label}</button>)}
+        </div>
         {busy && <p role="status">Loading mail…</p>}
-        {!busy && !error && !page.rows.length && <p className="p-6 text-center text-muted">{applied?'No matching messages.':'Your inbox is empty.'}</p>}
+        {!busy && !error && !page.rows.length && <p className="p-6 text-center text-muted">{applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
         {page.rows.map(row=><button key={row.id} disabled={busy} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent"
           onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
           <div className="flex items-center gap-2">

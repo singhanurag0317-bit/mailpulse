@@ -49,13 +49,27 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
   if (!token || grant.error || !grant.scope?.split(' ').includes(scope) || !Number.isFinite(lifetime) || lifetime<=30)
     throw new Reconnect('Read-only access was not granted. Connect Gmail to try again.');
   const expires=Date.now()+Math.min(lifetime-30,3600)*1000;
+  let retryAt=0;
+  const limited=()=>new MailboxError('Gmail is limiting requests. Try again after '+new Date(retryAt).toLocaleTimeString()+'.');
   async function read<T>(path:string):Promise<T> {
     if (Date.now()>=expires) throw new Reconnect('Your Gmail session expired. Connect again.');
+    if(Date.now()<retryAt)throw limited();
     const res=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{
       headers:{Authorization:'Bearer '+token},signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
     });
+    if(res.status===403||res.status===429){
+      const body=await res.json().catch(()=>null);
+      const rate=[body?.error?.errors,body?.error?.details].some(items=>Array.isArray(items)&&
+        items.some(item=>['rateLimitExceeded','userRateLimitExceeded','RATE_LIMIT_EXCEEDED','quotaExceeded','dailyLimitExceeded','QUOTA_EXCEEDED'].includes(item?.reason)));
+      if(res.status===429||rate){
+        const hint=res.headers.get('retry-after')||'';
+        const until=/^\d+$/.test(hint)?Date.now()+Number(hint)*1000:Date.parse(hint);
+        retryAt=Math.max(retryAt,Date.now()+60000,Number.isFinite(until)?until:0);
+        throw limited();
+      }
+    }
     if (res.status===401 || res.status===403) throw new Reconnect('Gmail access is unavailable. Check permissions and reconnect.');
-    if (!res.ok) throw new MailboxError(res.status===429?'Gmail is busy. Try again in a minute.':'Unable to load mail. Try again.');
+    if (!res.ok) throw new MailboxError('Unable to load mail. Try again.');
     return res.json();
   }
   const profile=await read<{emailAddress:string}>('profile');
@@ -74,8 +88,8 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
       const page=await read<{messages?:{id:string}[]; nextPageToken?:string}>('messages?'+params);
       const ids=page.messages||[];
       const rows=[];
-      for(let i=0;i<ids.length;i+=5) {
-        const batch=await Promise.all(ids.slice(i,i+5).map(async ({id})=>{
+      for(let i=0;i<ids.length;i+=2) {
+        const batch=await Promise.all(ids.slice(i,i+2).map(async ({id})=>{
           const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,internalDate,labelIds,snippet,payload(headers)');
           const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value||'';
           return {id,subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',

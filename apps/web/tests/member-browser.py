@@ -1,11 +1,14 @@
 from playwright.sync_api import sync_playwright,expect
 import base64,time,struct
+from urllib.parse import urlparse,parse_qs
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True)
  for width in [360,1366]:
   p=b.new_page(viewport=dict(width=width,height=780))
   p.set_default_timeout(9000)
   p.on('pageerror',lambda e: print('ERR',str(e)[:130],flush=True))
+  if width==360:
+   p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile'})")
   bad=[]
   reads=[]
   base='http://127.0.0.1:3491/beta'
@@ -49,6 +52,11 @@ with sync_playwright() as pw:
    bad.append(url);r.abort()
   p.route('**/*',route)
   p.goto(base)
+  if width==360:
+   expect(p.get_by_text('Install MailPulse on your phone',exact=True)).to_be_visible()
+  else:
+   expect(p.get_by_text('The app is available on mobile.',exact=False)).to_be_visible()
+   expect(p.get_by_text('Install MailPulse on your phone',exact=True)).to_have_count(0)
   manifest=p.locator('link[rel="manifest"]').get_attribute('href')
   assert manifest=='/member.webmanifest',manifest
   app=p.request.get('http://127.0.0.1:3491'+manifest).json()
@@ -80,6 +88,14 @@ with sync_playwright() as pw:
    assert len(reads)==1 and reads[0].endswith('/profile')
    address=user['email']
    connect.click()
+   expect(p.get_by_text('Mail for '+name,exact=True)).to_be_visible()
+   for label,term in [('Unread','is:unread'),('Starred','is:starred'),('Files','has:attachment'),('All','')]:
+    control=p.get_by_role('button',name=label,exact=True)
+    control.click()
+    expect(control).to_have_attribute('aria-pressed','true')
+    last=next(url for url in reversed(reads) if '/messages?' in url and 'maxResults=15' in url)
+    assert parse_qs(urlparse(last).query).get('q',[''])[0]==term
+   assert p.get_by_role('group',name='Inbox filters').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
    p.get_by_text('Mail for '+name,exact=True).click()
    frame=p.frame_locator('iframe[title="Email content"]')
    expect(frame.get_by_role('link',name='Details')).to_have_attribute('href','https://example.org/')

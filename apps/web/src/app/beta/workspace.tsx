@@ -66,7 +66,7 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
   }
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
     <WorkspaceHeader actions={user && <button className="icon-button text-xs" onClick={signOut}>Sign out</button>}/>
-    <Install/>
+    <Install signedIn={!!user}/>
     {user && ref.current ? <Tools background={background} key={user.id} client={ref.current} user={user}/> :
       <main className="unlock-page"><div className="unlock-card">
         <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>
@@ -108,7 +108,7 @@ function Tools({client,user,background}:{background:boolean;client:SupabaseClien
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
     {background && <Background client={client}/>}
     {visited && user.email && <div className={tab==='Inbox'?'flex min-h-0 flex-1 flex-col':'hidden'}>
-      <MemberInbox email={user.email}/>
+      <MemberInbox email={user.email} activeTab={tab==='Inbox'}/>
     </div>}
     {tab==='Inbox' ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={[]} onCreateFollowUp={add}/> :
       <RemindersPanel member isConnected reminders={items} onCreate={add}
