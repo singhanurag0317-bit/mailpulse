@@ -51,7 +51,7 @@ export async function unsubscribeDevice(){
   if(subscription && !await subscription.unsubscribe())throw Error();
   for(const n of await worker.getNotifications())n.close();
 }
-export function Background({client}:{client:SupabaseClient}){
+export function Background({client,ownerId}:{client:SupabaseClient;ownerId:string}){
   const [status,setStatus]=useState<Status>();
   const [expanded,setExpanded]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -59,7 +59,7 @@ export function Background({client}:{client:SupabaseClient}){
   useEffect(()=>{if(error)setExpanded(true);},[error]);
   async function request(action:string,device?:PushSubscription|{deviceHash:string}){
     const session=(await client.auth.getSession()).data.session;
-    if(!session)throw Error();
+    if(!session || session.user.id!==ownerId)throw Error();
     const response=await fetch('/api/member/sync?action='+action,{
       method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+session.access_token},
       body:device?JSON.stringify(device):undefined
@@ -74,7 +74,7 @@ export function Background({client}:{client:SupabaseClient}){
     if(result){setExpanded(true);history.replaceState(null,'','/beta');}
     void request('status').then(identify).then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
     return ()=>{live=false;};
-  },[client]);
+  },[client,ownerId]);
   async function change(action:'start'|'stop'|'subscribe'|'unsubscribe'|'status'){
     setBusy(true);setError('');
     try{
@@ -102,7 +102,7 @@ export function Background({client}:{client:SupabaseClient}){
   const due=Date.parse(status?.due||'');
   const last=Date.parse(status?.checked||'');
   const delayed=status?.enabled && (!!status.reason || Date.now()-last>150000 || (due-last>150000 && due>Date.now()));
-  return <details className="border-b border-line bg-panel px-4 py-2 text-sm" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
+  return <details className="max-h-[45dvh] shrink-0 overflow-y-auto border-b border-line bg-panel px-4 py-2 text-sm" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">Background checks · {delayed?'Delayed':status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
     {error&&<p role="alert">{error}</p>}
     {status && <div className="my-2 space-y-2">

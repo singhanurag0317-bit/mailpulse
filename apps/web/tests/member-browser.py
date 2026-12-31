@@ -57,6 +57,8 @@ with sync_playwright() as pw:
   else:
    expect(p.get_by_text('The app is available on mobile.',exact=False)).to_be_visible()
    expect(p.get_by_text('Install MailPulse on your phone',exact=True)).to_have_count(0)
+  for title,path in [('Privacy policy','/privacy'),('Terms of service','/terms')]:
+   expect(p.get_by_role('link',name=title,exact=True)).to_have_attribute('href',path)
   manifest=p.locator('link[rel="manifest"]').get_attribute('href')
   assert manifest=='/member.webmanifest',manifest
   app=p.request.get('http://127.0.0.1:3491'+manifest).json()

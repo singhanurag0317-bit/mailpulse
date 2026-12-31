@@ -75,6 +75,10 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
           <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. You can connect your Gmail inbox separately for read-only access.</p>
           {failure && <div role="alert" className="mb-4 text-sm font-semibold">{failure}</div>}
           <button disabled={busy} onClick={signIn} className="btn-primary w-full">{busy?'Please wait…':'Continue with Google'}</button>
+          <div className="mt-5 flex justify-center gap-5 text-sm text-muted">
+            <a className="underline underline-offset-4" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+            <a className="underline underline-offset-4" href="/terms" target="_blank" rel="noopener noreferrer">Terms of service</a>
+          </div>
         </div>
       </div></main>}
   </div>;
@@ -106,7 +110,7 @@ function Tools({client,user,background}:{background:boolean;client:SupabaseClien
       <span className="text-xs text-muted">Private beta · In-app reminders only</span>
     </div>
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
-    {background && <Background client={client}/>}
+    {background && <Background client={client} ownerId={user.id}/>}
     {visited && user.email && <div className={tab==='Inbox'?'flex min-h-0 flex-1 flex-col':'hidden'}>
       <MemberInbox email={user.email} activeTab={tab==='Inbox'}/>
     </div>}
