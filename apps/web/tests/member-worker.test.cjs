@@ -80,7 +80,7 @@ test('Gmail 403 classifies documented errors and never echoes remote data',async
   let response;
   t.mock.method(global,'fetch',async()=>new Response(response,{status:403}));
   for(const [reason,category] of [
-    ['domainPolicy','policy'],['rateLimitExceeded','quota'],['userRateLimitExceeded','quota'],
+    ['domainPolicy','policy'],['rateLimitExceeded','quota'],['userRateLimitExceeded','accountRate'],
     ['dailyLimitExceeded','limit'],['SERVICE_DISABLED','service'],
     ['ACCESS_TOKEN_SCOPE_INSUFFICIENT','scope'],['CONSUMER_INVALID','project'],
     ['untrusted-private-data','forbidden'],[null,'forbidden']
@@ -96,7 +96,7 @@ test('profile recovery waits for Google and bounds retries without touching a ma
   const waits=[];
   const wait=async ms=>{waits.push(ms)};
   const mock=t.mock.method(global,'fetch',async()=>Response.json({error:{errors:[{reason:'userRateLimitExceeded'}]}},{status:403}));
-  await assert.rejects(connectProfile('fixture',wait),e=>e.category==='quota');
+  await assert.rejects(connectProfile('fixture',wait),e=>e.category==='accountRate');
   assert.equal(mock.mock.callCount(),3);
   assert.equal(waits.length,2);
   assert.ok(waits[0]>=1000 && waits[1]>=2000);
@@ -163,4 +163,26 @@ test('scheduled checks recover once from short throttles and defer long waits',a
   await assert.rejects(changes('fixture','list:stub',wait),e=>e.status===429);
   assert.equal(mock.mock.callCount(),5);
   assert.equal(waits.length,2);
+});
+
+test('scheduled backoff distinguishes account limits and respects longer Google delays',()=>{
+  const {nextDelay,GmailFailure}=require('../.worker-test/lib/member-server.js');
+  const limit=new GmailFailure(403,'accountRate');
+  assert.deepEqual(nextDelay(limit),{delay:60000,state:{reason:'accountRate',count:1}});
+  assert.equal(nextDelay(limit,1).delay,120000);
+  assert.equal(nextDelay(limit,5).delay,900000);
+  assert.equal(nextDelay(new GmailFailure(429,'quota',1800000)).delay,1800000);
+});
+
+test('previews read sequentially and stop after confirming multiple messages',async t=>{
+  const {previews}=require('../.worker-test/lib/member-server.js');
+  let active=0,calls=0;
+  t.mock.method(global,'fetch',async()=>{
+    assert.equal(++active,1);
+    await Promise.resolve();
+    active--;
+    return Response.json({labelIds:['INBOX','UNREAD'],internalDate:Date.now(),snippet:String(++calls)});
+  });
+  assert.deepEqual(await previews('fixture',['a','b','c']),['1','2']);
+  assert.equal(calls,2);
 });

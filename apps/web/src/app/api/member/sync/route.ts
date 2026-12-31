@@ -1,7 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import webpush from 'web-push';
-import {connectProfile,throttled,GmailFailure,baseline,ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
+import {connectProfile,nextDelay,throttled,GmailFailure,baseline,ClientRejected,BadScope,publicPushKey,workerConfig,clientId,config,Credentials,digest,gmail,changes,previews,origin,redirect,Revoked,scope,seal,subscription,token,unseal} from '../../../../lib/member-server';
 
 const cookie='__Host-mp-sync';
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -35,12 +35,15 @@ async function check(c:Settings,row:Job){
         }
       }
     }
+    delete creds.delay;
     const saved=await update({cursor_id:current,checked_at:new Date().toISOString(),sealed:seal(c.key,id,creds),endpoint_hash:creds.device?digest(creds.device.endpoint):null});
     if(saved.error)throw Error();
   }catch(err){
     if(throttled(err)){
-      const delay=Math.max(300000,err.retryAfterMs);
-      if(Number.isFinite(delay)&&delay<8e15)await update({due_at:new Date(Date.now()+delay).toISOString()});
+      const original=unseal<Credentials>(c.key,id,row.sealed);
+      const {delay,state}=nextDelay(err,original.delay?.count);
+      original.delay=state;
+      if(Number.isFinite(delay)&&delay<8e15)await update({sealed:seal(c.key,id,original),due_at:new Date(Date.now()+delay).toISOString()});
     }
     if(err instanceof Revoked) await update({paused:true,sealed:'',endpoint_hash:null});
     throw Error('Check failed');
@@ -92,7 +95,10 @@ export async function POST(req:NextRequest){
     const record=await db.select('version,sealed,checked_at,due_at,paused,endpoint_hash').eq('owner_id',id).maybeSingle();
     if(record.error)return failed();
     const row=record.data;
-    if(action==='status')return reply({enabled:!!row&&!row.paused,paused:!!row?.paused,checked:row?.checked_at,due:row?.due_at,push:push(),subscribed:!!row?.endpoint_hash,deviceHash:row?.endpoint_hash??null});
+    if(action==='status'){
+      const reason=row&&!row.paused?unseal<Credentials>(c.key,id,row.sealed).delay?.reason:undefined;
+      return reply({reason,enabled:!!row&&!row.paused,paused:!!row?.paused,checked:row?.checked_at,due:row?.due_at,push:push(),subscribed:!!row?.endpoint_hash,deviceHash:row?.endpoint_hash??null});
+    }
     if(action==='unsubscribe' && row && !row.paused){
       if(!row.endpoint_hash || (await req.json()).deviceHash!==row.endpoint_hash)return reply({},409);
       const creds=unseal<Credentials>(c.key,id,row.sealed);

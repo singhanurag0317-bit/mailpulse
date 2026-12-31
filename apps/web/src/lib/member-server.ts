@@ -11,7 +11,7 @@ export const subscription=z.object({
   endpoint:z.string().max(2048).regex(/^https:\/\/(?:fcm\.googleapis\.com\/fcm\/send|updates\.push\.services\.mozilla\.com\/wpush\/v2|web\.push\.apple\.com)\/[A-Za-z0-9_:-]+$/),
   keys:z.object({p256dh:z.string().regex(/^[a-zA-Z0-9_-]{87}$/),auth:z.string().regex(/^[a-zA-Z0-9_-]{22}$/)})
 });
-export type Credentials={email:string,refresh:string,device?:z.infer<typeof subscription>};
+export type Credentials={email:string,refresh:string,delay?:{reason:string,count:number},device?:z.infer<typeof subscription>};
 // Derive the matching public key on the server so a stale second variable
 // cannot silently break notification delivery during a key rotation.
 export function publicPushKey(privateKey=process.env.MEMBER_VAPID_PRIVATE){
@@ -78,7 +78,8 @@ function forbiddenReason(body:unknown){
       case 'accessNotConfigured':case 'SERVICE_DISABLED':return 'service';
       case 'insufficientPermissions':case 'ACCESS_TOKEN_SCOPE_INSUFFICIENT':return 'scope';
       case 'dailyLimitExceeded':case 'quotaExceeded':case 'QUOTA_EXCEEDED':return 'limit';
-      case 'userRateLimitExceeded':case 'rateLimitExceeded':case 'RATE_LIMIT_EXCEEDED':return 'quota';
+      case 'userRateLimitExceeded':return 'accountRate';
+      case 'rateLimitExceeded':case 'RATE_LIMIT_EXCEEDED':return 'quota';
       case 'CONSUMER_INVALID':case 'PROJECT_DELETED':return 'project';
     }
   }
@@ -95,7 +96,14 @@ function retryDelay(response:Response){
   return Number.isFinite(parsed)?Math.max(0,parsed-Date.now()):0;
 }
 export function throttled(err:unknown):err is GmailFailure{
-  return err instanceof GmailFailure && (err.status===429 || err.category==='quota');
+  return err instanceof GmailFailure && (err.status===429 || err.category==='quota' || err.category==='accountRate');
+}
+// Save only a fixed reason code. Never persist provider messages or email content.
+export function nextDelay(err:GmailFailure,previous=0){
+  const count=Math.min(5,previous+1);
+  const reason=err.status===429?'busy':err.category==='accountRate'?'accountRate':'quota';
+  const delay=Math.max(err.retryAfterMs,Math.min(900000,60000*2**(count-1)));
+  return {delay,state:{reason,count}};
 }
 // Retry only read operations. Longer delays belong to the scheduler.
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
@@ -161,13 +169,15 @@ export async function changes(access:string,cursor:string,wait=sleep){
   return {next,ids:Array.from(ids).reverse()};
 }
 export async function previews(access:string,ids:string[]){
-  const rows=await Promise.all(ids.slice(0,10).map(async id=>{
+  const rows:string[]=[];
+  for(const id of ids.slice(0,10)){
     try{
       const msg=await gmail(access,'messages/'+encodeURIComponent(id)+'?format=metadata&fields=internalDate,labelIds,snippet');
       if(msg.labelIds?.includes('INBOX') && msg.labelIds.includes('UNREAD') && !msg.labelIds.includes('SENT') && Number(msg.internalDate)>Date.now()-600000)
-        return String(msg.snippet||'New email').slice(0,140);
+        rows.push(String(msg.snippet||'New email').slice(0,140));
     }catch(e){if(!(e instanceof Missing))throw e;}
-    return '';
-  }));
-  return rows.filter(Boolean);
+    // Only the newest preview and the multiple-message flag are displayed.
+    if(rows.length===2)break;
+  }
+  return rows;
 }
