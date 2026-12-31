@@ -99,6 +99,24 @@ export async function POST(req:NextRequest){
       const reason=row&&!row.paused?unseal<Credentials>(c.key,id,row.sealed).delay?.reason:undefined;
       return reply({reason,enabled:!!row&&!row.paused,paused:!!row?.paused,checked:row?.checked_at,due:row?.due_at,push:push(),subscribed:!!row?.endpoint_hash,deviceHash:row?.endpoint_hash??null});
     }
+    if(action==='test' && row && !row.paused && row.endpoint_hash && push()){
+      // Require the current browser's subscription. Never send to a URL supplied by the test request.
+      const device=unseal<Credentials>(c.key,id,row.sealed).device;
+      const current=subscription.safeParse(await req.json());
+      if(!device || !current.success || digest(device.endpoint)!==row.endpoint_hash ||
+         current.data.endpoint!==device.endpoint || current.data.keys.auth!==device.keys.auth ||
+         current.data.keys.p256dh!==device.keys.p256dh)return reply({},409);
+      try{
+        await webpush.sendNotification(subscription.parse(device),JSON.stringify({
+          test:true,tag:'mailpulse-preview-test',body:'Test notification from MailPulse. No email was sent.'
+        }),{TTL:60,timeout:5000,topic:'mailpulse-preview-test',
+          vapidDetails:{subject:'mailto:singhanurag0317@gmail.com',publicKey:push(),privateKey:process.env.MEMBER_VAPID_PRIVATE!}});
+      }catch(err){
+        if([404,410].includes((err as {statusCode:number}).statusCode))return reply({expired:true},410);
+        throw err;
+      }
+      return reply({accepted:true});
+    }
     if(action==='unsubscribe' && row && !row.paused){
       if(!row.endpoint_hash || (await req.json()).deviceHash!==row.endpoint_hash)return reply({},409);
       const creds=unseal<Credentials>(c.key,id,row.sealed);

@@ -203,3 +203,39 @@ test('specific user quota details take precedence without retaining private meta
   metadata={};
   await check('busy');
 });
+
+test('test push only uses the registered device and never reads Gmail or sends caller content', async t=>{
+  const {seal,digest}=require('../.worker-test/lib/member-server.js');
+  const webpush=require('web-push'),key=randomBytes(32);
+  Object.assign(process.env,{VERCEL_ENV:'preview',MAILPULSE_MEMBER_BETA:'enabled',
+    MAILPULSE_MEMBER_URL:'https://quiozhzhcbfniisuegfv.supabase.co',MEMBER_DATABASE_SECRET:'sb_secret_fixture',
+    MEMBER_GOOGLE_SECRET:'fixture',MEMBER_VAPID_PRIVATE:webpush.generateVAPIDKeys().privateKey,
+    MEMBER_SYNC_KEY:key.toString('hex'),MEMBER_CRON_KEY:randomBytes(32).toString('hex')});
+  const device={endpoint:'https://fcm.googleapis.com/fcm/send/fixture',keys:{auth:'a'.repeat(22),p256dh:'b'.repeat(87)}};
+  const row={paused:false,sealed:seal(key,'usr',{device,refresh:'private'}),endpoint_hash:digest(device.endpoint)};
+  t.mock.method(global,'fetch',async(input,options)=>{
+    const url=new URL(input.url||input);
+    assert.equal(url.hostname,'quiozhzhcbfniisuegfv.supabase.co');
+    if(url.pathname==='/auth/v1/user')return Response.json({id:'usr',email:'beta@example.org',email_confirmed_at:'yes'});
+    assert.equal(url.searchParams.get('owner_id'),'eq.usr');
+    assert.equal(options.method,'GET');
+    return Response.json([row]);
+  });
+  const send=t.mock.method(webpush,'sendNotification',async(saved,payload)=>{
+    assert.deepEqual(saved,device);
+    assert.equal(JSON.parse(payload).test,true);
+    assert.ok(!payload.includes('private'));
+  });
+  const call=body=>POST(new NextRequest(origin+'/api/member/sync?action=test',{
+    method:'POST',headers:{Authorization:'Bearer fixture',Origin:origin},body:JSON.stringify(body)}));
+  assert.equal((await call({...device,endpoint:device.endpoint+'other'})).status,409);
+  assert.equal((await call({...device,keys:{...device.keys,auth:'c'.repeat(22)}})).status,409);
+  assert.equal(send.mock.callCount(),0);
+  assert.deepEqual(await (await call({...device,body:'private'})).json(),{accepted:true});
+  assert.equal(send.mock.callCount(),1);
+  send.mock.mockImplementation(async()=>{throw {statusCode:410}});
+  assert.equal((await call(device)).status,410);
+  row.paused=true;
+  assert.equal((await call(device)).status,400);
+  assert.equal(send.mock.callCount(),2);
+});

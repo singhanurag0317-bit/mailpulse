@@ -53,6 +53,7 @@ export async function unsubscribeDevice(){
 }
 export function Background({client,ownerId}:{client:SupabaseClient;ownerId:string}){
   const [status,setStatus]=useState<Status>();
+  const [notice,setNotice]=useState('');
   const [expanded,setExpanded]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -64,6 +65,7 @@ export function Background({client,ownerId}:{client:SupabaseClient;ownerId:strin
       method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+session.access_token},
       body:device?JSON.stringify(device):undefined
     });
+    if(action==='test' && response.status===410)return {expired:true};
     if(!response.ok)throw Error();
     return response.json();
   }
@@ -75,14 +77,27 @@ export function Background({client,ownerId}:{client:SupabaseClient;ownerId:strin
     void request('status').then(identify).then(data=>{if(live)setStatus(data);}).catch(()=>{if(live)setError('Could not check background access. Reload to retry.');});
     return ()=>{live=false;};
   },[client,ownerId]);
-  async function change(action:'start'|'stop'|'subscribe'|'unsubscribe'|'status'){
-    setBusy(true);setError('');
+  async function change(action:'start'|'stop'|'subscribe'|'unsubscribe'|'status'|'test'){
+    setBusy(true);setError('');setNotice('');
     try{
       if(action==='start'){
         const result=await request('start');
         if(new URL(result.url).origin!=='https://accounts.google.com')throw Error();
         location.assign(result.url);
         return;
+      }
+      if(action==='test'){
+        const worker=await navigator.serviceWorker.getRegistration('/beta');
+        const device=await worker?.pushManager.getSubscription();
+        if(!status?.local||!device||Notification.permission!=='granted')throw Error();
+        const result=await request('test',device);
+        if(result.expired){
+          await device.unsubscribe();
+          setError('This device registration expired. Enable previews again.');
+        }else if(result.accepted){
+          setNotice('Push service accepted the test. Check this device for a MailPulse notification.');
+          return;
+        }else throw Error();
       }
       if(action==='stop')await request('stop');
       if(action==='unsubscribe' && status?.deviceHash){
@@ -96,7 +111,7 @@ export function Background({client,ownerId}:{client:SupabaseClient;ownerId:strin
         try{await request(action,device);}catch{await device.unsubscribe();throw Error();}
       }
       setStatus(await identify(await request('status')));
-    }catch{setError('Could not update settings. Check permissions and try again.');}
+    }catch{setError(action==='test'?'Test failed. Check notification permissions and refresh the device status.':'Could not update settings. Check permissions and try again.');}
     finally{setBusy(false);}
   }
   const due=Date.parse(status?.due||'');
@@ -118,6 +133,11 @@ export function Background({client,ownerId}:{client:SupabaseClient;ownerId:strin
             <p>Previews can appear on your lock screen. Enabling them here replaces any previous device.</p>
             <button disabled={busy} className="btn-secondary" onClick={()=>change('subscribe')}>{status.subscribed?'Use this device for previews':'Enable email previews'}</button>
           </>}
+        {status.local&&status.push&&supported()&&Notification.permission==='granted'&&<div className="space-y-2">
+          <button disabled={busy} className="btn-primary" onClick={()=>change('test')}>Send test notification</button>
+          <p className="text-xs text-muted">Tests delivery on this device without accessing Gmail.</p>
+          {notice&&<p role="status">{notice}</p>}
+        </div>}
         {status.subscribed&&<>
           <p>Turning off previews keeps background checks running.</p>
           <button disabled={busy} className="btn-secondary" onClick={()=>change('unsubscribe')}>Turn off previews</button>
