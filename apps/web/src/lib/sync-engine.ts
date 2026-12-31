@@ -35,6 +35,9 @@ function databaseFailure(code?: string): ThreadImportError {
   if (code === '57014' || code === 'PGRST003') return new ThreadImportError('database timeout');
   return new ThreadImportError('database write');
 }
+function isThrottle(err: unknown) {
+  return err instanceof GmailReadError && (err.status === 429 || err.reason === 'rate limit' || err.reason === 'quota');
+}
 function threadFailureReason(reason: unknown): string {
   if (reason instanceof ThreadImportError) return reason.reason;
   if (reason instanceof GmailReadError) return 'Gmail read (HTTP ' + reason.status + ')' + (reason.reason ? ' · ' + reason.reason : '');
@@ -84,11 +87,17 @@ export async function syncAllGmailAccounts({
     let newThreads = 0;
     let notified = 0;
     let failedThreads = 0;
+    let throttled = false;
     const failureReasons = new Map<string, number>();
     let leaseVersion: string | undefined;
     let checkpoint: string | undefined;
     let morePending = false;
     try {
+      // Respect the same mailbox cooldown for scheduled, push and manual refreshes.
+      const until = account.sync_status === 'error' && /^Gmail cooldown until ([^ ]+) /.exec(account.sync_error || '');
+      if (until && Date.parse(until[1]) > Date.now()) {
+        return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, error: account.sync_error };
+      }
       // The minute worker is authoritative. A backup checks freshness before
       // acquiring a lease, without changing cursors or extending sync timestamps.
       const age = Date.now() - Date.parse(account.last_synced_at || '');
@@ -313,9 +322,11 @@ export async function syncAllGmailAccounts({
             if (error) throw databaseFailure(error.code);
           }
         }, reason => {
+          if (isThrottle(reason)) throttled = true;
           const label = threadFailureReason(reason);
           failureReasons.set(label, (failureReasons.get(label) || 0) + 1);
         });
+        if (throttled) break;
       }
 
       if (failedThreads > 0) throw new Error('One or more threads could not be saved');
@@ -352,13 +363,16 @@ export async function syncAllGmailAccounts({
       return { accountId: account.id, email: account.email, synced, newThreads, notified, failedThreads, ...(morePending ? { error: pendingMessage } : {}) };
     } catch (err) {
       // Provider errors can include private email or credential data; expose only a bounded generic message.
-      const msg = failedThreads > 0
+      const detail = failedThreads > 0
         ? `${failedThreads} thread(s) failed: ${[...failureReasons].map(([reason, count]) => `${count} ${reason}`).join('; ')}. Refresh to retry.`
         : err instanceof GmailTokenError && err.reconnect
           ? 'Google authorization expired or was revoked. Reconnect Gmail.'
           : err instanceof GmailReadError
             ? threadFailureReason(err) + '. Check Gmail access or try again later.'
             : 'Account sync failed. Check connection and retry.';
+      const msg = throttled || isThrottle(err)
+        ? 'Gmail cooldown until ' + new Date(Date.now() + 120_000).toISOString() + ' UTC. ' + detail.replace('Refresh to retry.', 'Retry scheduled.')
+        : detail;
       if (leaseVersion) {
         const { data: recorded } = await supabase.from('email_accounts')
           .update({ sync_status: 'error', sync_error: msg })
