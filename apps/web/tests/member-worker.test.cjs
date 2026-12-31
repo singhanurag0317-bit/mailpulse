@@ -148,3 +148,19 @@ test('turning off previews keeps the mailbox and protects a replacement device',
   assert.equal((await call('unsubscribe',status.deviceHash)).status,200);
   assert.equal(writes,1);
 });
+
+test('scheduled checks recover once from short throttles and defer long waits',async t=>{
+  const {changes}=require('../.worker-test/lib/member-server.js');
+  const waits=[],wait=async ms=>{waits.push(ms)};
+  let calls=0;
+  const mock=t.mock.method(global,'fetch',async()=>++calls===1?new Response(null,{status:429}):Response.json({historyId:'22'}));
+  assert.deepEqual(await changes('fixture','21',wait),{next:'22',ids:[]});
+  assert.equal(waits.length,1);
+  mock.mock.mockImplementation(async()=>new Response(null,{status:429,headers:{'Retry-After':'120'}}));
+  await assert.rejects(changes('fixture','21',wait),e=>e.retryAfterMs===120000);
+  assert.equal(mock.mock.callCount(),3);
+  mock.mock.mockImplementation(async()=>new Response(null,{status:429}));
+  await assert.rejects(changes('fixture','list:stub',wait),e=>e.status===429);
+  assert.equal(mock.mock.callCount(),5);
+  assert.equal(waits.length,2);
+});

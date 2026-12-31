@@ -97,13 +97,16 @@ function retryDelay(response:Response){
 export function throttled(err:unknown):err is GmailFailure{
   return err instanceof GmailFailure && (err.status===429 || err.category==='quota');
 }
-// Only retry the read-only profile call. A longer Retry-After must be left
-// for a later sign-in, not squeezed into the OAuth callback time budget.
-export async function connectProfile(access:string,wait=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))){
+// Retry only read operations. Longer delays belong to the scheduler.
+const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+export function connectProfile(access:string,wait=sleep){
+  return readWithBackoff(access,'profile',2,wait);
+}
+async function readWithBackoff(access:string,path:string,retries:number,wait=sleep){
   for(let attempt=0;;attempt++){
-    try{return await gmail(access,'profile');}
+    try{return await gmail(access,path);}
     catch(err){
-      if(!throttled(err)||attempt>=2)throw err;
+      if(!throttled(err)||attempt>=retries)throw err;
       const delay=Math.max(err.retryAfterMs,1000*2**attempt)+Math.floor(Math.random()*250);
       if(delay>5000)throw err;
       await wait(delay);
@@ -124,8 +127,8 @@ export async function gmail(access:string,path:string){
 }
 // A verified mailbox can still lack a history cursor. Poll only the recent
 // inbox IDs in that case, storing digests so no message text is persisted.
-async function recent(access:string,previous?:string){
-  const page=await gmail(access,'messages?labelIds=INBOX&maxResults=50&fields=messages(id)');
+async function recent(access:string,previous?:string,wait=sleep){
+  const page=await readWithBackoff(access,'messages?labelIds=INBOX&maxResults=50&fields=messages(id)',previous?1:0,wait);
   const ids:string[]=(page.messages||[]).map((m:{id:string})=>m.id);
   const seen=new Set(previous?.slice(5).split(','));
   const next='list:'+ids.map(digest).join(',');
@@ -136,14 +139,14 @@ export async function baseline(access:string,historyId?:string):Promise<string>{
 }
 // Use history instead of comparing only the newest message. Archiving a message
 // should never trigger a notification about the previous one.
-export async function changes(access:string,cursor:string){
-  if(cursor.startsWith('list:'))return recent(access,cursor);
+export async function changes(access:string,cursor:string,wait=sleep){
+  if(cursor.startsWith('list:'))return recent(access,cursor,wait);
   const ids=new Set<string>();
   const params=new URLSearchParams({startHistoryId:cursor,historyTypes:'messageAdded',labelId:'INBOX',maxResults:'100'});
   let next=cursor;
   for(let page=0;page<4;page++){
     try{
-      const result=await gmail(access,'history?'+params);
+      const result=await readWithBackoff(access,'history?'+params,page===0?1:0,wait);
       for(const entry of result.history||[]){
         next=entry.id;
         for(const event of entry.messagesAdded||[])if(event.message?.id)ids.add(event.message.id);

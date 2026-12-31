@@ -89,10 +89,10 @@ export async function POST(req:NextRequest){
       result.cookies.delete(cookie);
       return result;
     }
-    const record=await db.select('version,sealed,checked_at,paused,endpoint_hash').eq('owner_id',id).maybeSingle();
+    const record=await db.select('version,sealed,checked_at,due_at,paused,endpoint_hash').eq('owner_id',id).maybeSingle();
     if(record.error)return failed();
     const row=record.data;
-    if(action==='status')return reply({enabled:!!row&&!row.paused,paused:!!row?.paused,checked:row?.checked_at,push:push(),subscribed:!!row?.endpoint_hash,deviceHash:row?.endpoint_hash??null});
+    if(action==='status')return reply({enabled:!!row&&!row.paused,paused:!!row?.paused,checked:row?.checked_at,due:row?.due_at,push:push(),subscribed:!!row?.endpoint_hash,deviceHash:row?.endpoint_hash??null});
     if(action==='unsubscribe' && row && !row.paused){
       if(!row.endpoint_hash || (await req.json()).deviceHash!==row.endpoint_hash)return reply({},409);
       const creds=unseal<Credentials>(c.key,id,row.sealed);

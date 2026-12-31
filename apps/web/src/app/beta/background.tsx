@@ -25,7 +25,7 @@ const issues:Record<string,string>={
   storage:'Unable to save the encrypted connection. Please try again later.',
   exchange:'Could not complete authorization with Google. Try again later.',
 };
-type Status={enabled:boolean;paused:boolean;checked?:string;push:string;subscribed:boolean;deviceHash:string|null;local?:boolean};
+type Status={enabled:boolean;paused:boolean;checked?:string;due?:string;push:string;subscribed:boolean;deviceHash:string|null;local?:boolean};
 function supported(){
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
@@ -97,12 +97,16 @@ export function Background({client}:{client:SupabaseClient}){
     }catch{setError('Could not update settings. Check permissions and try again.');}
     finally{setBusy(false);}
   }
+  const due=Date.parse(status?.due||'');
+  const last=Date.parse(status?.checked||'');
+  const delayed=status?.enabled && (Date.now()-last>150000 || (due-last>150000 && due>Date.now()));
   return <details className="border-b border-line bg-panel px-4 py-2 text-sm" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">Background checks · {status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
+    <summary className="cursor-pointer font-semibold">Background checks · {delayed?'Delayed':status?.enabled?'On':status?.paused?'Reconnect':status?'Off':'Checking'}</summary>
     {error&&<p role="alert">{error}</p>}
     {status && <div className="my-2 space-y-2">
       <p>Check for new mail while the app is closed. MailPulse stores an encrypted Google credential and a mailbox change number. Checks continue after sign-out. Stop checks to remove the saved connection and phone alerts.</p>
-      {status.enabled&&status.checked&&<p>Last check · {new Date(status.checked).toLocaleString()}</p>}
+      {status.enabled&&status.checked&&<p>Last successful check · {new Date(status.checked).toLocaleString()}</p>}
+      {delayed&&<p role="status">Checks are delayed. {due>Date.now()?'The scheduler can retry after '+new Date(due).toLocaleTimeString()+'.':'The scheduler will retry automatically.'} Use Check status to refresh.</p>}
       {status.enabled&&<div className="space-y-2 rounded-xl border border-line p-3">
         <p className="font-semibold" role="status">Email previews · {status.local?'This device':status.subscribed?'Saved device unconfirmed here':'Off'}</p>
         {!status.push?<p>Notification delivery is unavailable. Background checks can still run.</p>
