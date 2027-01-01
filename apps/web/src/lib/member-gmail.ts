@@ -1,3 +1,5 @@
+import {buildMessage,replyAddress,type Draft} from './member-compose';
+const modify='https://www.googleapis.com/auth/gmail.modify';
 import { htmlText, previewText, readerDocument } from './mail-reader';
 
 // Public identifier for the beta web client. Never use a client secret in the browser.
@@ -13,12 +15,12 @@ type GoogleWindow = Window & { google?: {accounts?: {oauth2?: {
 export class MailboxError extends Error {}
 export class Reconnect extends MailboxError {}
 
-export function authorize(email:string) {
+export function authorize(email:string,edit=false) {
   return new Promise<Grant>((resolve,reject)=>{
     const oauth = (window as GoogleWindow).google?.accounts?.oauth2;
     if (!oauth) return reject(new MailboxError('Google could not load. Reload this page and try again.'));
     oauth.initTokenClient({
-      client_id:clientId,scope,login_hint:email,include_granted_scopes:false,
+      client_id:clientId,scope:edit?modify:scope,login_hint:email,include_granted_scopes:false,
       callback:resolve,
       error_callback:()=>reject(new MailboxError('Google sign-in closed. Allow pop-ups and try again.')),
     }).requestAccessToken();
@@ -29,7 +31,7 @@ interface Part {
   mimeType?:string; filename?:string; body?:{data?:string;attachmentId?:string;size?:number};
   headers?:{name:string; value:string}[]; parts?:Part[];
 }
-interface Message { id:string;snippet?:string;internalDate:string;labelIds?:string[];payload?:Part }
+interface Message { id:string;threadId?:string;snippet?:string;internalDate:string;labelIds?:string[];payload?:Part }
 const downloadLimit=10*1024*1024;
 function attachments(part:Part,load:(id:string)=>Promise<{data?:string}>) {
   const files:{name:string;size?:number;tooLarge:boolean;download:()=>Promise<Blob>}[]=[];
@@ -68,19 +70,21 @@ function body(part:Part, type:string):string {
   return '';
 }
 
-export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
+export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,edit=false) {
   const token=grant.access_token;
   const lifetime=Number(grant.expires_in);
-  if (!token || grant.error || !grant.scope?.split(' ').includes(scope) || !Number.isFinite(lifetime) || lifetime<=30)
-    throw new Reconnect('Read-only access was not granted. Connect Gmail to try again.');
+  if (!token || grant.error || !grant.scope?.split(' ').includes(edit?modify:scope) || !Number.isFinite(lifetime) || lifetime<=30)
+    throw new Reconnect('Requested Gmail access was not granted. Connect Gmail to try again.');
   const expires=Date.now()+Math.min(lifetime-30,3600)*1000;
   let retryAt=0;
   const limited=()=>new MailboxError('Gmail is limiting requests. Try again after '+new Date(retryAt).toLocaleTimeString()+'.');
-  async function read<T>(path:string):Promise<T> {
+  async function read<T>(path:string,payload?:object):Promise<T> {
     if (Date.now()>=expires) throw new Reconnect('Your Gmail session expired. Connect again.');
     if(Date.now()<retryAt)throw limited();
+    if(payload && !edit)throw new MailboxError('Enable sending and organizing first.');
     const res=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{
-      headers:{Authorization:'Bearer '+token},signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+      method:payload?'POST':'GET',body:payload?JSON.stringify(payload):undefined,
+      headers:{Authorization:'Bearer '+token,...(payload?{'Content-Type':'application/json'}:{})},signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
     });
     if(res.status===403||res.status===429){
       const body=await res.json().catch(()=>null);
@@ -101,7 +105,25 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
   if (!email || profile.emailAddress?.toLowerCase()!==email.toLowerCase())
     throw new Reconnect('Choose the same Gmail address you used to sign in to MailPulse.');
   return {
-    expires,
+    expires,edit,
+    async change(id:string,action:'archive'|'trash'|'read'|'unread'|'star'|'unstar'){
+      const path='messages/'+encodeURIComponent(id);
+      if(action==='trash')return read(path+'/trash',{});
+      const operations={archive:{removeLabelIds:['INBOX']},read:{removeLabelIds:['UNREAD']},
+        unread:{addLabelIds:['UNREAD']},star:{addLabelIds:['STARRED']},unstar:{removeLabelIds:['STARRED']}};
+      return read(path+'/modify',operations[action]);
+    },
+    async send(draft:Draft){
+      const payload=buildMessage(email,draft);
+      if(!payload)throw new MailboxError('Check the recipient, subject and message. Use one email address.');
+      try{
+        const sent=await read<{id:string}>('messages/send',payload);
+        if(!sent.id)throw Error();
+      }catch(e){
+        if(e instanceof Reconnect)throw e;
+        throw new MailboxError('Sending could not be confirmed. Check Sent in Gmail before trying again.');
+      }
+    },
     async newest() {
       const result=await read<{messages?:{id:string}[]}>('messages?labelIds=INBOX&maxResults=1&fields=messages(id)');
       return result.messages?.[0]?.id;
@@ -117,7 +139,7 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
         const batch=await Promise.all(ids.slice(i,i+2).map(async ({id})=>{
           const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,internalDate,labelIds,snippet,payload(headers)');
           const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value||'';
-          return {id,subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
+          return {id,starred:!!msg.labelIds?.includes('STARRED'),subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
             time:new Date(Number(msg.internalDate)).toISOString(),unread:msg.labelIds?.includes('UNREAD'),
             snippet:previewText(msg.snippet||'')};
         }));
@@ -131,7 +153,10 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal) {
       const text=body(msg.payload||{},'text/plain')||htmlText(html)||'No readable message body.';
       const files=attachments(msg.payload||{},file=>read<{data?:string}>(
         'messages/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(file)));
-      return {bodyText:text,readerHtml:readerDocument(html,text),files};
+      const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value.trim()||'';
+      const messageId=header('message-id');
+      const reply=msg.threadId && messageId?{threadId:msg.threadId,messageId}:undefined;
+      return {reply,to:replyAddress(header('reply-to')||header('from')),bodyText:text,readerHtml:readerDocument(html,text),files};
     },
   };
 }

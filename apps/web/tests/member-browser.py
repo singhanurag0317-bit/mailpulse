@@ -1,5 +1,6 @@
 from playwright.sync_api import sync_playwright,expect
-import base64,time,struct
+import base64,time,struct,json,email as mime
+from email import policy
 from urllib.parse import urlparse,parse_qs
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True)
@@ -11,18 +12,24 @@ with sync_playwright() as pw:
    p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile'})")
   bad=[]
   reads=[]
+  writes=[]
   base='http://127.0.0.1:3491/beta'
   def route(r):
    url=r.request.url
    if url.startswith('https://accounts.google.com/gsi/client'):
     r.fulfill(content_type='application/javascript',body="""
       window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>{
-        if(opts.scope!=='https://www.googleapis.com/auth/gmail.readonly'||opts.include_granted_scopes!==false)
+        if(!['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/gmail.modify'].includes(opts.scope)||opts.include_granted_scopes!==false)
+          throw Error('Incorrect permission');
+        if(!window.editAllowed && opts.scope.endsWith('.modify'))
           throw Error('Incorrect permission');
         opts.callback({access_token:'fixture-gmail',scope:opts.scope,expires_in:3600});
       }})}}};
     """);return
    if url.startswith('https://gmail.googleapis.com/gmail/v1/users/me/'):
+    if r.request.method=='POST' and r.request.headers.get('authorization')=='Bearer fixture-gmail':
+     writes.append((url.split('/users/me/')[-1],r.request.post_data_json))
+     r.fulfill(json={'id':'m1'});return
     if r.request.method!='GET' or r.request.headers.get('authorization')!='Bearer fixture-gmail':
      bad.append(url);r.abort();return
     reads.append(url)
@@ -33,7 +40,7 @@ with sync_playwright() as pw:
       payload=dict(headers=[dict(name='Subject',value='Mail for '+name),dict(name='From',value='Fictional sender')])))
     elif 'format=full' in url:
      html=b'<p>Hello from the test inbox</p><script>window.alert(1)</script><a href="https://example.org/">Details</a>'
-     r.fulfill(json=dict(payload=dict(parts=[
+     r.fulfill(json=dict(threadId='t1',payload=dict(headers=[dict(name='From',value='Example <example@example.org>'),dict(name='Message-ID',value='<ref@example.org>')],parts=[
       dict(mimeType='text/html',body=dict(data=base64.urlsafe_b64encode(html).decode())),
       dict(parts=[dict(filename='notes.txt',body=dict(attachmentId='part1',size=5)),
                   dict(filename='small.txt',body=dict(data='aGk=',size=2)),
@@ -89,7 +96,7 @@ with sync_playwright() as pw:
    connect=p.get_by_role('button',name='Connect Gmail')
    expect(connect).to_be_enabled()
    address='wrong@example.org'
-   reads.clear()
+   reads.clear();writes.clear()
    connect.click()
    expect(p.get_by_text('Choose the same Gmail address',exact=False)).to_be_visible()
    assert len(reads)==1 and reads[0].endswith('/profile')
@@ -115,6 +122,45 @@ with sync_playwright() as pw:
     assert pending.value.suggested_filename==filename
     assert pending.value.path().read_bytes()==expected
    assert sum('/attachments/' in u for u in reads)==1
+   def button(label):return p.get_by_role('button',name=label,exact=True)
+   expect(button('Compose')).to_have_count(0)
+   assert not writes
+   p.evaluate("window.editAllowed=true")
+   button('Enable sending and organizing').click()
+   button('Star').click()
+   expect(button('Unstar')).to_be_visible()
+   assert writes[-1]==('messages/m1/modify',{'addLabelIds':['STARRED']})
+   button('Mark read').click()
+   expect(button('Mark unread')).to_be_visible()
+   assert writes[-1][1]=={'removeLabelIds':['UNREAD']}
+   button('Reply').click()
+   expect(p.get_by_label('To',exact=True)).to_have_value('example@example.org')
+   p.get_by_label('Message',exact=True).fill('Hello ✓')
+   p.once('dialog',lambda d:d.dismiss())
+   button('Send').click()
+   assert len(writes)==2
+   p.once('dialog',lambda d:d.accept())
+   button('Send').click()
+   expect(p.get_by_text('Sent via Gmail.')).to_be_visible()
+   path,data=writes[-1]
+   assert path=='messages/send' and data['threadId']=='t1'
+   msg=mime.message_from_bytes(base64.urlsafe_b64decode(data['raw']+'==='),policy=policy.default)
+   assert msg['From']==address and msg['To']=='example@example.org' and msg['In-Reply-To']=='<ref@example.org>'
+   assert msg.get_content()=='Hello ✓'
+   button('Forward text').click()
+   assert 'Hello from the test inbox' in p.get_by_label('Message',exact=True).input_value()
+   p.once('dialog',lambda d:d.accept())
+   button('Discard').click()
+   button('Compose').click()
+   expect(p.get_by_label('To',exact=True)).to_have_value('')
+   p.once('dialog',lambda d:d.accept())
+   button('Discard').click()
+   p.once('dialog',lambda d:d.dismiss())
+   button('Trash').click()
+   assert len(writes)==3
+   button('Archive').click()
+   expect(p.get_by_text('Archived in Gmail.')).to_be_visible()
+   assert writes[-1]==('messages/m1/modify',{'removeLabelIds':['INBOX']})
    assert not p.evaluate("JSON.stringify([localStorage, sessionStorage]).includes('fixture-gmail')")
    p.get_by_role('button',name='Sign out').click()
    expect(p.get_by_role('button',name='Continue with Google')).to_be_enabled()

@@ -6,9 +6,9 @@ export default function Privacy() {
   return (
     <Policy title="Privacy policy">
       <h2>Member beta</h2>
-      <p>The beta keeps each member’s applications and reminders in a separate account in Supabase. Google sign-in provides your profile and email. Your browser stores your sign-in session. You can separately allow read-only Gmail access for the current tab. Reloading clears this mailbox connection.</p>
+      <p>The beta keeps each member’s applications and reminders in a separate account in Supabase. Google sign-in provides your profile and email. Your browser stores your sign-in session. You can separately allow read-only Gmail access for the current tab. You can optionally allow Gmail modification for this tab. This lets MailPulse send messages you confirm, change labels, archive messages and move them to Trash. Messages and attachments go directly between your browser and Google. Reloading clears this mailbox connection and unsent drafts. Background access remains read only.</p>
       <p>If you turn on background checks, MailPulse stores an encrypted Google credential and a mailbox change number in Supabase. Vercel processes mailbox changes. If you enable previews, MailPulse stores an encrypted browser subscription and sends encrypted message excerpts through your browser’s push service. Previews may appear on your lock screen. Background checks continue after sign-out. Choose Stop checks and alerts to remove those credentials and the subscription from the active database. You can also revoke access through Google Account connections.</p>
-      <p>Delete tracker entries and reminders in the workspace or contact the operator for account removal. The following shared inbox and mail editing features apply only to the owner version.</p>
+      <p>Delete tracker entries and reminders in the workspace or contact the operator for account removal. The following shared workspace details apply only to the owner version.</p>
       <h2>Owner workspace</h2>
       <p>MailPulse is a personal email workspace for web and Android operated by Anurag Singh. All connected accounts share one workspace. Anyone with access to it can read and act on mail across those accounts.</p>
       <h2>What Google shares and why</h2>

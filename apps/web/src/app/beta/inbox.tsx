@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type {Draft} from '@/lib/member-compose';
 import Script from 'next/script';
 import { Mail, RefreshCw, Search, X } from 'lucide-react';
 import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
@@ -11,6 +12,8 @@ const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachm
 type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
 export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) {
+  const [draft,setDraft]=useState<Draft>();
+  const [notice,setNotice]=useState('');
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -25,6 +28,7 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
   const epoch=useRef(0);
 
   function clear(message='') {
+    setDraft(undefined);setNotice('');
     epoch.current++;
     controller.current?.abort();
     controller.current=null;
@@ -43,6 +47,7 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
   },[mail]);
 
   async function run<T>(work:()=>Promise<T>,done:(result:T)=>void) {
+    setNotice('');
     const current=++epoch.current;
     setBusy(true);setError('');
     try {
@@ -55,7 +60,7 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
     } finally { if(current===epoch.current) setBusy(false); }
   }
   useEffect(()=>{
-    if (!activeTab || filter!=='All' || !mail || selected || busy || query || applied || error) return;
+    if (draft || !activeTab || filter!=='All' || !mail || selected || busy || query || applied || error) return;
     let active=true,checking=false;
     const check=async()=>{
       if (document.hidden || !navigator.onLine || checking || !active) return;
@@ -76,7 +81,7 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
     document.addEventListener('visibilitychange',check);
     window.addEventListener('online',check);
     return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
-  },[activeTab,filter,mail,selected,busy,query,applied,error,page]);
+  },[draft,activeTab,filter,mail,selected,busy,query,applied,error,page]);
   function saveFile(file:Awaited<ReturnType<Mailbox['message']>>['files'][number]){
     if(busy || !activeTab)return;
     void run(file.download,blob=>{
@@ -88,14 +93,28 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
       setTimeout(()=>URL.revokeObjectURL(url),30000);
     });
   }
-  function connect() {
+  function change(action:Parameters<Mailbox['change']>[1]){
+    if(!mail?.edit||!selected||busy)return;
+    if(action==='trash'&&!window.confirm('Move this message to Gmail Trash?'))return;
+    const row=selected;
+    void run(()=>mail.change(row.id,action),()=>{
+      const updated={...row,starred:action==='star'||(action!=='unstar'&&row.starred),
+        unread:action==='unread'||(action!=='read'&&row.unread)};
+      const remove=action==='archive'||action==='trash'||(filter==='Unread'&&!updated.unread)||(filter==='Starred'&&!updated.starred);
+      setPage(prev=>({...prev,rows:prev.rows.map(r=>r.id===row.id?updated:r).filter(r=>!remove||r.id!==row.id)}));
+      setSelected(remove?undefined:updated);
+      if(remove)setContent(undefined);
+      setNotice(action==='archive'?'Archived in Gmail.':action==='trash'?'Moved to Trash.':'Updated in Gmail.');
+    });
+  }
+  function connect(edit=false) {
     controller.current?.abort();
     const session=new AbortController();
     controller.current=session;
     void run(async()=>{
-      const grant=await authorize(email);
-      const inbox=await openMailbox(grant,email,session.signal);
-      return {inbox,first:await inbox.list('','')};
+      const grant=await authorize(email,edit);
+      const inbox=await openMailbox(grant,email,session.signal,edit);
+      return {inbox,first:edit?page:await inbox.list('','')};
     },({inbox,first})=>{setMail(inbox);setPage(first);});
   }
   function load(cursor='',choice:Filter=filter,term=query) {
@@ -113,21 +132,49 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
     <div className="mx-auto max-w-3xl space-y-3 p-3 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-[32px] font-extrabold tracking-tight">Inbox</h1>
-        {mail && <button className="btn-secondary" onClick={()=>clear()}>Disconnect</button>}
+        {mail && <button disabled={busy} className="btn-secondary" onClick={()=>{if(!draft||confirm("Discard this draft and disconnect?"))clear();}}>Disconnect</button>}
       </div>
+      {mail && <div className="space-y-2 rounded-2xl border border-line bg-panel p-3">
+        <p className="break-all text-sm font-semibold">{email}</p>
+        {!mail.edit?<><p className="text-sm text-muted">Read only. Optionally allow sending, archiving, starring, read status and Trash for this tab. Background checks stay read only.</p>
+          <button disabled={busy} className="btn-secondary" onClick={()=>connect(true)}>Enable sending and organizing</button></>:
+          !draft&&<button className="btn-primary" disabled={busy} onClick={()=>{setNotice('');setError('');setDraft({to:'',subject:'',text:''});}}>Compose</button>}
+      </div>}
+      {notice&&<p role="status">{notice}</p>}
       {error && <p role="alert" className="rounded-xl border border-line bg-panel p-3 text-sm">{error}</p>}
       {!mail ? <div className="space-y-4 rounded-2xl border border-line bg-panel p-5">
         <Mail size={30}/><h2 className="text-xl font-bold">Read your Gmail inbox</h2>
         <p className="break-all font-medium">{email}</p>
         <p className="text-sm leading-6 text-muted">Allow read-only access for this tab. MailPulse won’t send, mark as read or change messages. Reloading or signing out clears the connection.</p>
-        <button onClick={connect} disabled={busy||!ready} className="btn-primary w-full disabled:opacity-50">{busy?'Connecting…':'Connect Gmail'}</button>
+        <button onClick={()=>connect()} disabled={busy||!ready} className="btn-primary w-full disabled:opacity-50">{busy?'Connecting…':'Connect Gmail'}</button>
         {busy && <button className="btn-secondary w-full" onClick={()=>clear()}>Cancel</button>}
-      </div> : selected && content ? <>
+      </div> : draft ? <form className="space-y-3 rounded-xl border border-line bg-panel p-4" onSubmit={event=>{
+        event.preventDefault();
+        if(!busy && confirm('Send from '+email+' to '+draft.to+'?')){
+          void run(()=>mail.send(draft),()=>{setDraft(undefined);setNotice('Sent via Gmail.');});
+        }
+      }}>
+        <h2 className="text-xl font-bold">{draft.reply?'Reply':'New message'}</h2>
+        <input required type="email" aria-label="To" placeholder="To" maxLength={254} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/>
+        <input required aria-label="Subject" placeholder="Subject" maxLength={250} readOnly={!!draft.reply} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.subject} onChange={e=>setDraft({...draft,subject:e.target.value})}/>
+        <textarea required aria-label="Message" placeholder="Write your message" rows={8} maxLength={100000} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/>
+        <p className="text-xs text-muted">Text only. Drafts are temporary and clear when this session ends.</p>
+        <div className="flex gap-2"><button className="btn-primary" disabled={busy}>Send</button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={()=>{if(confirm('Discard this draft?')){setDraft(undefined);setError('');}}}>Discard</button></div>
+      </form> : selected && content ? <>
         <button className="btn-secondary" disabled={busy} onClick={()=>{setError('');setSelected(undefined);setContent(undefined);}}>‹ Back</button>
         <h2 className="break-words text-2xl font-bold">{selected.subject}</h2>
         <article className="rounded-xl border border-line bg-panel p-3.5">
           <p className="break-all font-semibold">{selected.from}</p>
           <p className="text-sm text-muted">{formatRelativeTime(selected.time)}</p>
+          {mail.edit&&<div className="my-3 flex flex-wrap gap-2">
+            <button className="btn-primary" disabled={busy} onClick={()=>setDraft({to:content.to,subject:/^re:/i.test(selected.subject)?selected.subject:'Re: '+selected.subject,text:'',reply:content.reply})}>Reply</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>setDraft({to:'',subject:'Fwd: '+selected.subject,text:'\n\n---------- Forwarded message ----------\nFrom: '+selected.from+'\nSubject: '+selected.subject+'\n\n'+content.bodyText})}>Forward text</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>change(selected.starred?'unstar':'star')}>{selected.starred?'Unstar':'Star'}</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>change(selected.unread?'read':'unread')}>{selected.unread?'Mark read':'Mark unread'}</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>change('archive')}>Archive</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>change('trash')}>Trash</button>
+          </div>}
           <MessageBody message={content}/>
           {content.files.length>0 && <section aria-label="Attachments" className="mt-4 space-y-2 border-t border-line pt-3">
             <h3 className="text-sm font-semibold">Attachments · {content.files.length}</h3>
@@ -158,6 +205,7 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
         {page.rows.map(row=><button key={row.id} disabled={busy} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent"
           onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
           <div className="flex items-center gap-2">
+            {row.starred&&<span aria-label="Starred">★</span>}
             {row.unread && <span aria-label="Unread" className="h-2 w-2 shrink-0 rounded-full bg-accent"/>}
             <span className={'flex-1 truncate '+(row.unread?'font-bold':'font-medium')}>{row.from}</span>
             <time className="text-xs text-muted">{formatRelativeTime(row.time).split(',')[0]}</time>
