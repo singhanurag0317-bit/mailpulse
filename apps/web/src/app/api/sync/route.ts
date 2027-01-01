@@ -29,7 +29,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const results = await syncAllGmailAccounts({ backup: github && req.headers.get('x-mailpulse-backup') === '1', fullRefresh: !cron && req.nextUrl.searchParams.get('automatic') !== '1' });
+    // Foreground fallback should not re-read every healthy mailbox because
+    // one account is stale. Keep cron repair runs and manual refresh intact.
+    const automatic = !cron && req.nextUrl.searchParams.get('automatic') === '1';
+    const results = await syncAllGmailAccounts({
+      backup: automatic || (github && req.headers.get('x-mailpulse-backup') === '1'),
+      incrementalOnly: automatic,
+      fullRefresh: !cron && !automatic,
+    });
     const summary = summarizeSync(results);
     const error = summary.accountsChecked === 0 ? 'No Gmail accounts connected.' : undefined;
     return NextResponse.json({ ...summary, ...(github ? { alreadyCurrent: results.filter(r => r.alreadyCurrent).length } : {}), mode: 'live', ...(!cron ? { results } : {}), ...(error ? { error } : {}) }, { status: error ? 409 : summary.ok ? 200 : 207, headers: { 'Cache-Control': 'no-store' } });

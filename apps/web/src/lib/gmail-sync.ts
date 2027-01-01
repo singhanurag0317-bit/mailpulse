@@ -27,11 +27,12 @@ export async function gmailRead<T>(
     let reason: GmailReadError['reason'] = '';
     if (res.status === 403) {
       const payload = await res.json().catch(() => null);
-      const code = payload?.error?.errors?.[0]?.reason;
-      if (code === 'rateLimitExceeded' || code === 'userRateLimitExceeded') reason = 'rate limit';
-      if (code === 'insufficientPermissions' || code === 'forbidden') reason = 'permissions';
-      if (code === 'dailyLimitExceeded' || code === 'quotaExceeded') reason = 'quota';
-      if (code === 'domainPolicy') reason = 'policy';
+      const codes = [payload?.error?.errors, payload?.error?.details]
+        .flatMap(items => Array.isArray(items) ? items.map(item => item?.reason) : []);
+      if (codes.includes('domainPolicy')) reason = 'policy';
+      else if (codes.some(code => ['dailyLimitExceeded','quotaExceeded','QUOTA_EXCEEDED'].includes(code))) reason = 'quota';
+      else if (codes.some(code => ['rateLimitExceeded','userRateLimitExceeded','RATE_LIMIT_EXCEEDED'].includes(code))) reason = 'rate limit';
+      else if (codes.includes('insufficientPermissions') || codes.includes('forbidden')) reason = 'permissions';
     }
     if (!(reason === 'rate limit' || res.status === 429 || res.status >= 500) || attempt === 2) throw new GmailReadError(res.status, reason);
     const retryAfter = res.headers.get('retry-after');

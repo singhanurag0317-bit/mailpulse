@@ -103,3 +103,15 @@ test('403 retries only rate limits and omits private provider messages', async (
     assert.equal(n,attempts);
   }
 });
+
+test('structured Gmail throttles trigger the cooldown even alongside generic forbidden errors',async()=>{
+  for(const [code,reason] of [['RATE_LIMIT_EXCEEDED','rate limit'],['QUOTA_EXCEEDED','quota']]){
+    let calls=0;
+    await assert.rejects(gmailRead('https://example.invalid','fixture',async()=>{
+      calls++;
+      return Response.json({error:{errors:[{reason:'forbidden'}],details:[{reason:code}]}},
+        {status:403,headers:{'Retry-After':'180'}});
+    }),err=>err instanceof GmailReadError && err.reason===reason);
+    assert.equal(calls,1);
+  }
+});
