@@ -12,7 +12,8 @@ import { Install } from './install';
 import { MemberInbox } from './inbox';
 import { memberStore } from '@/lib/member-store';
 
-export function MemberWorkspace({url,publishableKey,background}:{background:boolean;url:string;publishableKey:string}) {
+export function MemberWorkspace({url,publishableKey,background,publicSite=false,gmail=true}:{url:string;publishableKey:string;background:boolean;publicSite?:boolean;gmail?:boolean}) {
+  const callback=publicSite?'/workspace/':'/beta';
   const ref = useRef<SupabaseClient|null>(null);
   const [user,setUser] = useState<User|null>(null);
   const [busy,setBusy] = useState(true);
@@ -30,7 +31,7 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
         setBusy(false);
         if (event==='INITIAL_SESSION' && new URL(location.href).searchParams.has('error')) {
           setFailure('Sign-in was cancelled or expired. Try again.');
-          history.replaceState(null,'','/beta');
+          history.replaceState(null,'',callback);
         }
         return;
       }
@@ -46,13 +47,13 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
       },0);
     });
     return () => { active=false; subscription.unsubscribe(); };
-  },[url,publishableKey]);
+  },[url,publishableKey,callback]);
   async function signIn() {
     if (!ref.current) return;
     setBusy(true);
     setFailure('');
     const {error} = await ref.current.auth.signInWithOAuth({
-      provider:'google',options:{redirectTo:location.origin+'/beta', scopes:'openid email profile',queryParams:{prompt:'select_account'}},
+      provider:'google',options:{redirectTo:location.origin+callback, scopes:'openid email profile',queryParams:{prompt:'select_account'}},
     });
     if(error){ setFailure('Google sign-in is unavailable. Try again.'); setBusy(false); }
   }
@@ -67,14 +68,15 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
     <WorkspaceHeader actions={user && <button className="icon-button text-xs" onClick={signOut}>Sign out</button>}/>
     <Install signedIn={!!user}/>
-    {user && ref.current ? <Tools background={background} key={user.id} client={ref.current} user={user}/> :
+    {user && ref.current ? <Tools gmail={gmail} background={background} key={user.id} client={ref.current} user={user}/> :
       <main className="unlock-page"><div className="unlock-card">
         <div className="unlock-art"><span className="glass-seal"><Mail size={49}/><Lock size={34}/></span></div>
         <div className="unlock-pane p-6">
           <h1 className="text-3xl">Your MailPulse workspace</h1>
-          <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. You can connect your Gmail inbox separately for read-only access.</p>
+          <p className="my-4 text-sm text-muted">Track applications and set reminders in your own account. {gmail?'You can connect your Gmail inbox separately for read-only access.':'Gmail access is unavailable. Sign-in only uses your basic profile and email.'}</p>
           {failure && <div role="alert" className="mb-4 text-sm font-semibold">{failure}</div>}
           <button disabled={busy} onClick={signIn} className="btn-primary w-full">{busy?'Please wait…':'Continue with Google'}</button>
+          {publicSite&&<a href="/device/" className="btn-secondary mt-3 block text-center">Use this browser without signing in</a>}
           <div className="mt-5 flex justify-center gap-5 text-sm text-muted">
             <a className="underline underline-offset-4" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a>
             <a className="underline underline-offset-4" href="/terms" target="_blank" rel="noopener noreferrer">Terms of service</a>
@@ -84,9 +86,9 @@ export function MemberWorkspace({url,publishableKey,background}:{background:bool
   </div>;
 }
 
-function Tools({client,user,background}:{background:boolean;client:SupabaseClient;user:User}) {
+function Tools({client,user,background,gmail}:{gmail:boolean;background:boolean;client:SupabaseClient;user:User}) {
   const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
-  const [tab,setTab] = useState(new URL(location.href).searchParams.get('view')==='inbox'?'Inbox':'Tracker');
+  const [tab,setTab] = useState(gmail && new URL(location.href).searchParams.get('view')==='inbox'?'Inbox':'Tracker');
   const [visited,setVisited] = useState(tab==='Inbox');
   const [items,setItems] = useState<ReminderItem[]>([]);
   const [failure,setFailure] = useState('');
@@ -107,7 +109,7 @@ function Tools({client,user,background}:{background:boolean;client:SupabaseClien
   return <>
     <div className="border-b border-line bg-panel px-4 py-2">
       <div className="break-all text-sm font-bold">{user.email}</div>
-      <span className="text-xs text-muted">Private beta · In-app reminders only</span>
+      <span className="text-xs text-muted">{background?'Private beta':'Member workspace'} · In-app reminders only</span>
     </div>
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
     {background && <Background client={client} ownerId={user.id}/>}
@@ -118,7 +120,7 @@ function Tools({client,user,background}:{background:boolean;client:SupabaseClien
       <RemindersPanel member isConnected reminders={items} onCreate={add}
         onToggle={(id,value)=>save(store.change(id,value))} onDelete={id=>save(store.change(id))}/>}
     <nav aria-label="Workspace" className="flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]">
-      {(['Inbox','Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
+      {(gmail?['Inbox','Tracker','Reminders']:['Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
         className="m-1 flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)]"
         onClick={()=>{if(label==='Inbox') setVisited(true);setTab(label);}}>{label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
     </nav>

@@ -9,9 +9,16 @@ const base='http://127.0.0.1:'+port;
 const target='demo-dist';
 async function main(){
   assert.equal(process.env.MAILPULSE_DEMO_ONLY,'1');
+  const member={};
+  if(process.env.MAILPULSE_REGISTRATION==='enabled'){
+    assert.ok(/^sb_publishable_[A-Za-z0-9_-]+$/.test(process.env.MAILPULSE_PUBLIC_MEMBER_KEY||''),'A public member key is required');
+    member.MAILPULSE_REGISTRATION='enabled';
+    member.MAILPULSE_PUBLIC_MEMBER_KEY=process.env.MAILPULSE_PUBLIC_MEMBER_KEY;
+    if(process.env.MAILPULSE_PUBLIC_GMAIL==='enabled')member.MAILPULSE_PUBLIC_GMAIL='enabled';
+  }
   await rm(target,{recursive:true,force:true});
   const proc=spawn(process.execPath,[require.resolve('next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{
-    stdio:'inherit',env:{PATH:process.env.PATH,NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1',MAILPULSE_DEMO_ONLY:'1'}
+    stdio:'inherit',env:{...member,PATH:process.env.PATH,NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1',MAILPULSE_DEMO_ONLY:'1'}
   });
   try{
     for(let i=0;i<60;i++){
@@ -20,11 +27,12 @@ async function main(){
       await delay(250);
     }
     await mkdir(target);
-    for(const page of ['','workspace','demo','about','privacy','terms','manifest.webmanifest']){
+    for(const page of ['','workspace','device','demo','about','privacy','terms','manifest.webmanifest']){
       const res=await fetch(base+'/'+page,{redirect:'error'});
       assert.equal(res.status,200,page);
       const body=await res.text();
-      if(!page)assert.match(body,/Gmail sign-in is off/);
+      if(!page)assert.match(body,member.MAILPULSE_REGISTRATION?/across devices/:/Gmail sign-in is off/);
+      if(page==='workspace'&&member.MAILPULSE_REGISTRATION)assert.ok(body.includes(member.MAILPULSE_PUBLIC_MEMBER_KEY));
       if(page==='demo')assert.match(body,/Harbour Labs/);
       const manifest=page==='manifest.webmanifest';
       if(manifest)assert.equal(JSON.parse(body).start_url,'/workspace/');

@@ -50,6 +50,7 @@ function PhonePreview() {
 }
 
 const staging = process.env.MAILPULSE_DEMO_ONLY === '1';
+const registration = staging && process.env.MAILPULSE_REGISTRATION==='enabled';
 const beta = !staging && process.env.MAILPULSE_MEMBER_BETA === 'enabled' && !!process.env.MAILPULSE_MEMBER_URL && !!process.env.MAILPULSE_MEMBER_PUBLISHABLE_KEY;
 const signIn = staging?'/workspace/':beta?'/beta':'/inbox';
 function MobileLink() {
@@ -97,7 +98,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <div className={styles.wrap}>
             <div className={styles.copy}>
               <h1>Your inbox,<br/>wherever<br/>you are.</h1>
-              <p> {staging?'Review job emails, track applications and plan follow-ups in this browser. No account needed. Gmail sign-in is off.':'Start on your laptop. Pick up on your phone with the same inbox, reminders and applications.'}</p>
+              <p> {registration?'Track applications and reminders across devices with your own account. You can also work in this browser without signing in.':staging?'Review job emails, track applications and plan follow-ups in this browser. No account needed. Gmail sign-in is off.':'Start on your laptop. Pick up on your phone with the same inbox, reminders and applications.'}</p>
               <div className={styles.desktopActions}>
                 <a className={styles.primary} href={beta||staging?signIn:"#start"}>Get started <ArrowRight size={18}/></a>
                 <a className={styles.secondary} href="/demo"><Play size={15}/> Explore demo</a>
@@ -130,7 +131,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             <div>
               <Bell size={24}/>
               {staging?<><h2>App for mobile</h2>
-              <p>Open the workspace on your phone and add it to your home screen. Each browser keeps its own records.</p>
+              <p>Open the workspace on your phone and add it to your home screen. {registration?'Sign in to see your saved applications.':'Each browser keeps its own records.'}</p>
               <a href="/workspace/">Open workspace <ArrowRight size={16}/></a></>:beta?<><h2>App for mobile</h2>
               <p>Open the beta on Android or iPhone and choose Install MailPulse on your phone. You can also keep using the browser.</p>
               <a href="/beta">Open the beta <ArrowRight size={16}/></a></>:<><h2>MailPulse for Android</h2>
@@ -142,7 +143,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <section id="start" className={styles.info}>
             <div>
               <h2>Get started</h2>
-              {beta?<p>Sign in with Google for your own tracker and reminders. Connect one Gmail account for read-only access.</p>:<p>Try the sample inbox without connecting Gmail.  {staging?'Your workspace is saved locally. Use a personal device.':'The live inbox is currently reserved for the owner and requires an access key.'}</p>}
+              {beta?<p>Sign in with Google for your own tracker and reminders. Connect one Gmail account for read-only access.</p>:<p>Try the sample inbox without connecting Gmail.  {registration?'Sign in for access across devices, or choose local storage.':staging?'Your workspace is saved locally. Use a personal device.':'The live inbox is currently reserved for the owner and requires an access key.'}</p>}
             </div>
             <div className={styles.actions}>
               <a className={styles.primary} href="/demo"><Play size={15}/> Explore demo</a>
