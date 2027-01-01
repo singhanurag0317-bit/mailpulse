@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: mailpulse-preview
+    runtime: static
+    branch: feature/isolated-member-beta
+    autoDeployTrigger: "off"
+    buildCommand: npm ci && npm run build && node apps/web/export-demo.cjs
+    staticPublishPath: ./apps/web/demo-dist
+    envVars:
+      - key: MAILPULSE_DEMO_ONLY
+        value: "1"
+      - key: NODE_VERSION
+        value: "22.16.0"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
