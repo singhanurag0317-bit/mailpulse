@@ -51,7 +51,7 @@ function PhonePreview() {
 
 const staging = process.env.MAILPULSE_DEMO_ONLY === '1';
 const beta = !staging && process.env.MAILPULSE_MEMBER_BETA === 'enabled' && !!process.env.MAILPULSE_MEMBER_URL && !!process.env.MAILPULSE_MEMBER_PUBLISHABLE_KEY;
-const signIn = staging?'/demo':beta?'/beta':'/inbox';
+const signIn = staging?'/workspace/':beta?'/beta':'/inbox';
 function MobileLink() {
   if(staging)return null;
   return (
@@ -82,12 +82,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <a href="#features">Features</a>
           <a href="#mobile">Mobile app</a>
           <a href="/privacy">Privacy</a>
-          <a className={styles.signin} href={signIn}>{staging?"Sample inbox":"Sign in"} <ArrowRight size={15}/></a>
+          <a className={styles.signin} href={signIn}>{staging?"Open workspace":"Sign in"} <ArrowRight size={15}/></a>
           <details className={styles.menu}>
             <summary aria-label="Menu"><Menu size={24}/></summary>
             <div>
               <a href="#features">Features</a><a href="#mobile">Mobile app</a>
-              <a href="/privacy">Privacy</a><a href="/demo">Explore demo</a><a href={signIn}>{staging?"Sample inbox":"Sign in"}</a>
+              <a href="/privacy">Privacy</a><a href="/demo">Explore demo</a><a href={signIn}>{staging?"Open workspace":"Sign in"}</a>
             </div>
           </details>
         </nav>
@@ -97,14 +97,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <div className={styles.wrap}>
             <div className={styles.copy}>
               <h1>Your inbox,<br/>wherever<br/>you are.</h1>
-              <p> {staging?'Explore a sample inbox on your laptop or phone. This preview uses fictional messages. Gmail sign-in is off.':'Start on your laptop. Pick up on your phone with the same inbox, reminders and applications.'}</p>
+              <p> {staging?'Review job emails, track applications and plan follow-ups in this browser. No account needed. Gmail sign-in is off.':'Start on your laptop. Pick up on your phone with the same inbox, reminders and applications.'}</p>
               <div className={styles.desktopActions}>
-                <a className={styles.primary} href={beta?signIn:"#start"}>Get started <ArrowRight size={18}/></a>
+                <a className={styles.primary} href={beta||staging?signIn:"#start"}>Get started <ArrowRight size={18}/></a>
                 <a className={styles.secondary} href="/demo"><Play size={15}/> Explore demo</a>
               </div>
               <div className={styles.phoneActions}>
-                <a className={styles.primary} href={beta?signIn:"#mobile"}>{staging?"App for mobile":beta?"Install mobile app":"Get the Android app"} <ArrowRight size={17}/></a>
-                <a className={styles.secondary} href={staging?"/demo":beta?signIn:"#start"}>Continue in browser <ArrowRight size={16}/></a>
+                <a className={styles.primary} href={beta||staging?signIn:"#mobile"}>{staging?"Open mobile app":beta?"Install mobile app":"Get the Android app"} <ArrowRight size={17}/></a>
+                <a className={styles.secondary} href={staging?"/demo":beta?signIn:"#start"}>{staging?"Explore demo":"Continue in browser"} <ArrowRight size={16}/></a>
               </div>
               <MobileLink/>
             </div>
@@ -114,7 +114,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <div className={styles.wrap}>
           <section id="features" className={styles.features}>
             <h2>What you can do with MailPulse</h2>
-            <div> {(beta?[
+            <div> {(staging?[
+              [Inbox,'Email review','Paste a job update to find important dates and suggested next steps.'],
+              [BriefcaseBusiness,'Application tracker','Record your progress from application to offer and export a CSV.'],
+              [CalendarClock,'Follow-up reminders','Set a reminder and see what’s due when you open MailPulse.'],
+            ] as const:beta?[
               [Inbox,'Your inbox','Read and search your own Gmail messages with optional read-only access.'],
               [BriefcaseBusiness,'Application tracker','Keep your applications and interview stages in one place.'],
               [CalendarClock,'Follow-up reminders','Set private reminders and check them in your workspace.'],
@@ -125,7 +129,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <section id="mobile" className={styles.info}>
             <div>
               <Bell size={24}/>
-              {beta?<><h2>App for mobile</h2>
+              {staging?<><h2>App for mobile</h2>
+              <p>Open the workspace on your phone and add it to your home screen. Each browser keeps its own records.</p>
+              <a href="/workspace/">Open workspace <ArrowRight size={16}/></a></>:beta?<><h2>App for mobile</h2>
               <p>Open the beta on Android or iPhone and choose Install MailPulse on your phone. You can also keep using the browser.</p>
               <a href="/beta">Open the beta <ArrowRight size={16}/></a></>:<><h2>MailPulse for Android</h2>
               <p>The Android app is in private testing. Public downloads aren’t available yet. You can explore the demo in your phone’s browser on Android or iPhone.</p>
@@ -136,11 +142,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <section id="start" className={styles.info}>
             <div>
               <h2>Get started</h2>
-              {beta?<p>Sign in with Google for your own tracker and reminders. Connect one Gmail account for read-only access.</p>:<p>Try the sample inbox without connecting Gmail.  {staging?'Private accounts are unavailable on this preview.':'The live inbox is currently reserved for the owner and requires an access key.'}</p>}
+              {beta?<p>Sign in with Google for your own tracker and reminders. Connect one Gmail account for read-only access.</p>:<p>Try the sample inbox without connecting Gmail.  {staging?'Your workspace is saved locally. Use a personal device.':'The live inbox is currently reserved for the owner and requires an access key.'}</p>}
             </div>
             <div className={styles.actions}>
               <a className={styles.primary} href="/demo"><Play size={15}/> Explore demo</a>
-              {!staging&&<a className={styles.secondary} href={signIn}>Sign in <ArrowRight size={16}/></a>}
+              <a className={styles.secondary} href={signIn}>{staging?"Open workspace":"Sign in"} <ArrowRight size={16}/></a>
             </div>
           </section>
           <footer>

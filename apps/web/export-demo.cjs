@@ -20,18 +20,25 @@ async function main(){
       await delay(250);
     }
     await mkdir(target);
-    for(const page of ['','demo','about','privacy','terms','manifest.webmanifest']){
+    for(const page of ['','workspace','demo','about','privacy','terms','manifest.webmanifest']){
       const res=await fetch(base+'/'+page,{redirect:'error'});
       assert.equal(res.status,200,page);
       const body=await res.text();
       if(!page)assert.match(body,/Gmail sign-in is off/);
       if(page==='demo')assert.match(body,/Harbour Labs/);
       const manifest=page==='manifest.webmanifest';
-      if(manifest)assert.equal(JSON.parse(body).start_url,'/demo');
+      if(manifest)assert.equal(JSON.parse(body).start_url,'/workspace/');
       assert.doesNotMatch(body,/(?:href|src)="\/(?:inbox|beta|api|mobile-qr|member-qr)|sb_secret_/);
       const folder=target+(page&&!manifest?'/'+page:'');
       await mkdir(folder,{recursive:true});
       await writeFile(folder+'/'+(manifest?page:'index.html'),body);
+    }
+    for(const size of [192,512]){
+      const icon=await fetch(base+'/beta/icon?size='+size);
+      assert.equal(icon.status,200);
+      const bytes=Buffer.from(await icon.arrayBuffer());
+      assert.equal(bytes.readUInt32BE(16),size);
+      await writeFile(target+'/icon-'+size+'.png',bytes);
     }
     await cp('.next/static',target+'/_next/static',{recursive:true,filter:path=>!path.endsWith('.map')});
   }finally{proc.kill('SIGTERM');}
