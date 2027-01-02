@@ -1,18 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {Draft} from '@/lib/member-compose';
 import Script from 'next/script';
 import { Mail, RefreshCw, Search, X, SquarePen, Layers, ChevronDown, MailOpen } from 'lucide-react';
 import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
-import { formatRelativeTime } from '@/lib/format';
+import { applicationCandidate, type ApplicationCandidate, scoreEmail, type PriorityRule } from '@mailpulse/shared';
+import { categoryMeta, formatRelativeTime } from '@/lib/format';
 import { MessageBody } from '@/components/MessageBody';
 
 const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachment'};
 type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
-export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
+export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox",rules,onCounts,onCandidates}:{onCandidates?:(c:ApplicationCandidate[])=>void;view?:string;rules?:PriorityRule[];onCounts?:(counts:Record<string,number>)=>void;composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
   const [wide,setWide]=useState(false);
   useEffect(()=>{
     const viewport=matchMedia('(min-width:1024px)');
@@ -36,6 +37,43 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
   const controller=useRef<AbortController|null>(null);
   const epoch=useRef(0);
 
+  const folder=view==='Archived'||view==='Starred'?view:'Inbox';
+  const previous=useRef(view);
+  const scored=useMemo(()=>page.rows.map(row=>({...row,priority:scoreEmail({
+    ...row,isStarred:row.starred,isGmailImportant:row.labels.includes('IMPORTANT')
+  },rules)})),[page,rules]);
+  useEffect(()=>{
+    onCandidates?.(page.rows.flatMap(r=>applicationCandidate(r.id,r.subject,r.snippet)??[]));
+  },[page,onCandidates]);
+  const groups=useMemo(()=>({
+    Important:scored.filter(r=>r.priority.tier!=='NORMAL').sort((a,b)=>b.priority.score-a.priority.score||b.time.localeCompare(a.time)),
+    'Jobs & Interviews':scored.filter(r=>['JOB','INTERVIEW'].includes(r.priority.category)),
+    'Work & Clients':scored.filter(r=>['WORK','CLIENT'].includes(r.priority.category))
+  }),[scored]);
+  const rows=groups[view as keyof typeof groups]??scored;
+  const currentPriority=scored.find(r=>r.id===selected?.id)?.priority;
+  useEffect(()=>{
+    onCounts?.(folder==='Inbox'&&mail&&!applied&&filter==='All'?{
+      Inbox:scored.length,Important:groups.Important.length,'Jobs & Interviews':groups['Jobs & Interviews'].length,
+      'Work & Clients':groups['Work & Clients'].length
+    }:{});
+  },[groups,folder,mail,applied,filter,onCounts,scored]);
+  useEffect(()=>{
+    if(previous.current===view||busy||draft)return;
+    const old=previous.current;
+    previous.current=view;
+    setSelected(undefined);setContent(undefined);setQuery('');setNotice('');
+    if(mail&&(folder!=='Inbox'||old==='Archived'||old==='Starred'||filter!=='All'||applied)){
+      setPage(empty);load('','All','');
+    }
+  },[view,busy,draft,mail,filter,applied,folder]);
+  // Check additional pages for priority views without flooding the Gmail API.
+  useEffect(()=>{
+    if(!activeTab||folder!=='Inbox'||view==='Inbox'||busy||draft||selected||error||!page.next||
+      page.rows.length>=60||rows.length>=12||query!==applied)return;
+    const timer=setTimeout(()=>load(page.next),750);
+    return ()=>clearTimeout(timer);
+  },[activeTab,folder,view,busy,draft,selected,error,page,rows,query,applied]);
   function clear(message='') {
     setDraft(undefined);setNotice('');
     epoch.current++;
@@ -69,7 +107,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
     } finally { if(current===epoch.current) setBusy(false); }
   }
   useEffect(()=>{
-    if (draft || !activeTab || filter!=='All' || !mail || selected || busy || query || applied || error) return;
+    if (folder!=='Inbox' || draft || !activeTab || filter!=='All' || !mail || selected || busy || query || applied || error) return;
     let active=true,checking=false;
     const check=async()=>{
       if (document.hidden || !navigator.onLine || checking || !active) return;
@@ -90,7 +128,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
     document.addEventListener('visibilitychange',check);
     window.addEventListener('online',check);
     return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
-  },[draft,activeTab,filter,mail,selected,busy,query,applied,error,page]);
+  },[folder,draft,activeTab,filter,mail,selected,busy,query,applied,error,page]);
   function saveFile(file:Awaited<ReturnType<Mailbox['message']>>['files'][number]){
     if(busy || !activeTab)return;
     void run(file.download,blob=>{
@@ -109,11 +147,11 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
     void run(()=>mail.change(row.id,action),()=>{
       const updated={...row,starred:action==='star'||(action!=='unstar'&&row.starred),
         unread:action==='unread'||(action!=='read'&&row.unread)};
-      const remove=action==='archive'||action==='trash'||(filter==='Unread'&&!updated.unread)||(filter==='Starred'&&!updated.starred);
+      const remove=action==='restore'||(view==='Starred'&&!updated.starred)||action==='archive'||action==='trash'||(filter==='Unread'&&!updated.unread)||(filter==='Starred'&&!updated.starred);
       setPage(prev=>({...prev,rows:prev.rows.map(r=>r.id===row.id?updated:r).filter(r=>!remove||r.id!==row.id)}));
       setSelected(remove?undefined:updated);
       if(remove)setContent(undefined);
-      setNotice(action==='archive'?'Archived in Gmail.':action==='trash'?'Moved to Trash.':'Updated in Gmail.');
+      setNotice(action==='restore'?'Moved to Inbox.':action==='archive'?'Archived in Gmail.':action==='trash'?'Moved to Trash.':'Updated in Gmail.');
     });
   }
   function connect(edit=false) {
@@ -123,14 +161,14 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
     void run(async()=>{
       const grant=await authorize(email,edit);
       const inbox=await openMailbox(grant,email,session.signal,edit);
-      return {inbox,first:edit?page:await inbox.list('','')};
+      return {inbox,first:edit?page:await inbox.list('','',folder)};
     },({inbox,first})=>{setMail(inbox);setPage(first);});
   }
   function load(cursor='',choice:Filter=filter,term=query) {
     if(!mail||busy||draft) return;
     const search=cursor?applied:term;
     const expression=[filters[choice],search.trim()].filter(Boolean).join(' ');
-    void run(()=>mail.list(cursor,expression),next=>{
+    void run(()=>mail.list(cursor,expression,folder),next=>{
       if(!cursor){setSelected(undefined);setContent(undefined);}
       setFilter(choice);setApplied(search);
       setPage(cursor?{...next,rows:[...page.rows,...next.rows]}:next);
@@ -166,7 +204,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
       <div className={(reading?'hidden lg:flex':'flex')+' min-w-0 w-full shrink-0 flex-col gap-3 overflow-y-auto border-line bg-canvas lg:w-[370px] lg:border-r xl:w-[440px]'}>
         <div className="shrink-0 space-y-3 px-4 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-[32px] font-extrabold leading-tight tracking-tight">Inbox</h1>
+            <h1 className="text-[32px] font-extrabold leading-tight tracking-tight">{view}</h1>
             {(!wide||!composeHost) && compose}
           </div>
           <details className="group">
@@ -191,8 +229,8 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
         </div>
         <div className="min-h-[135px] flex-1 space-y-2.5 overflow-y-auto px-3 pb-4">
         {busy && <p role="status">Loading mail…</p>}
-        {!busy && !error && !page.rows.length && <p className="p-6 text-center text-muted">{applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
-        {page.rows.map(row=><button key={row.id} aria-pressed={selected?.id===row.id} disabled={busy||!!draft} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+        {!busy && !error && !rows.length && <p className="p-6 text-center text-muted">{page.next?'No matches yet. Load older mail to check more.':view!=='Inbox'||applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
+        {rows.map(row=><button key={row.id} aria-pressed={selected?.id===row.id} disabled={busy||!!draft} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
           onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
           <div className="flex items-center gap-2.5">
             <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-elevated font-bold">
@@ -211,6 +249,10 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
           </div>
           <p className={'mt-2 line-clamp-2 break-words '+(row.unread?'font-bold':'font-medium')}>{row.subject}</p>
           <p className="truncate text-sm text-muted">{row.snippet}</p>
+          {(row.priority.tier!=='NORMAL'||row.priority.category!=='GENERAL')&&<div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
+            {row.priority.tier!=='NORMAL'&&<span className="rounded-md bg-ink px-2 py-1 text-canvas">Important · {row.priority.tier}</span>}
+            {row.priority.category!=='GENERAL'&&<span className="rounded-md border border-line bg-elevated px-2 py-1">{categoryMeta(row.priority.category).label}</span>}
+          </div>}
         </button>)}
         {page.next && <button disabled={busy||!!draft} className="btn-secondary w-full" onClick={()=>load(page.next)}>Load more mail</button>}
         </div>
@@ -236,6 +278,9 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
           {!wide && compose}
         </div>
         <h2 className="break-words text-2xl font-bold">{selected.subject}</h2>
+        {currentPriority&&<p className="break-words text-sm text-muted">
+          <strong className="text-ink">{currentPriority.tier==='NORMAL'?'Regular':currentPriority.tier+' · Important'}</strong> · {currentPriority.score}/100 · {currentPriority.reasons.join(' · ')}
+        </p>}
         <article className="rounded-xl border border-line bg-panel p-3.5">
           <p className="break-all font-semibold">{selected.from}</p>
           <p className="text-sm text-muted">{formatRelativeTime(selected.time)}</p>
@@ -244,7 +289,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
             <button className="btn-secondary" disabled={busy} onClick={()=>setDraft({to:'',subject:'Fwd: '+selected.subject,text:'\n\n---------- Forwarded message ----------\nFrom: '+selected.from+'\nSubject: '+selected.subject+'\n\n'+content.bodyText})}>Forward text</button>
             <button className="btn-secondary" disabled={busy} onClick={()=>change(selected.starred?'unstar':'star')}>{selected.starred?'Unstar':'Star'}</button>
             <button className="btn-secondary" disabled={busy} onClick={()=>change(selected.unread?'read':'unread')}>{selected.unread?'Mark read':'Mark unread'}</button>
-            <button className="btn-secondary" disabled={busy} onClick={()=>change('archive')}>Archive</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>change(folder==='Archived'?'restore':'archive')}>{folder==='Archived'?'Move to inbox':'Archive'}</button>
             <button className="btn-secondary" disabled={busy} onClick={()=>change('trash')}>Trash</button>
           </div>}
           <MessageBody message={content}/>
