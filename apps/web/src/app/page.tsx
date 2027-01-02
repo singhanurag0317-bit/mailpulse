@@ -52,7 +52,7 @@ function PhonePreview() {
 const staging = process.env.MAILPULSE_DEMO_ONLY === '1';
 const registration = staging && process.env.MAILPULSE_REGISTRATION==='enabled';
 const beta = !staging && process.env.MAILPULSE_MEMBER_BETA === 'enabled' && !!process.env.MAILPULSE_MEMBER_URL && !!process.env.MAILPULSE_MEMBER_PUBLISHABLE_KEY;
-const signIn = staging?'/workspace/':beta?'/beta':'/inbox';
+const signIn = registration?'/workspace/?signin=1':staging?'/workspace/':beta?'/beta':'/inbox';
 function MobileLink() {
   if(staging)return null;
   return (
@@ -132,7 +132,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <Bell size={24}/>
               {staging?<><h2>App for mobile</h2>
               <p>Open the workspace on your phone and add it to your home screen. {registration?'Sign in to see your saved applications.':'Each browser keeps its own records.'}</p>
-              <a href="/workspace/">Open workspace <ArrowRight size={16}/></a></>:beta?<><h2>App for mobile</h2>
+              <a href={signIn}>Open workspace <ArrowRight size={16}/></a></>:beta?<><h2>App for mobile</h2>
               <p>Open the beta on Android or iPhone and choose Install MailPulse on your phone. You can also keep using the browser.</p>
               <a href="/beta">Open the beta <ArrowRight size={16}/></a></>:<><h2>MailPulse for Android</h2>
               <p>The Android app is in private testing. Public downloads aren’t available yet. You can explore the demo in your phone’s browser on Android or iPhone.</p>
