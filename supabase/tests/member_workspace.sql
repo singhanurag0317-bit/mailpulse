@@ -9,9 +9,13 @@ create function auth.uid() returns uuid language sql stable as
 grant usage on schema auth to authenticated;
 insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
 \ir ../migrations/20261230_member_workspace.sql
+\ir ../migrations/20270102_member_priority_rules.sql
+\ir ../migrations/20270102_member_snoozes.sql
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+insert into public.member_priority_rules values(auth.uid(),'[]');
+insert into public.member_snoozes values(auth.uid(),'m1',now());
 insert into public.member_applications(company, role, status) values ('First','Engineer','Applied');
 insert into public.member_reminders(title, due_at) values ('Private', now());
 update public.member_applications set status='Interview';
@@ -21,6 +25,12 @@ do $$ begin
 end $$;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 do $$ begin
+  if exists(select from public.member_priority_rules) or exists(select from public.member_snoozes)
+    then raise exception 'Cross-member mail preference read'; end if;
+  update public.member_priority_rules set rules='[]';
+  if found then raise exception 'Cross-member rule update'; end if;
+  delete from public.member_snoozes;
+  if found then raise exception 'Cross-member snooze delete'; end if;
   if exists(select from public.member_reminders) or exists(select from public.member_applications)
     then raise exception 'Cross-user read'; end if;
   update public.member_applications set status='Rejected';
