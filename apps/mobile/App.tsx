@@ -1907,7 +1907,7 @@ function makeStyles(c: ThemeColors) {
       alignItems: 'center',
       minHeight: 44, justifyContent:'center',
     },
-    primaryBtnText: { color: c.accentText, fontSize: 15, fontWeight: '600' },
+    primaryBtnText: { color: c.accentText, fontSize: 15, lineHeight:20, letterSpacing:-0.15, fontWeight: '600' },
     secondaryBtn: {
       borderWidth: 1,
       borderColor: c.control,
@@ -1918,7 +1918,7 @@ function makeStyles(c: ThemeColors) {
       alignSelf: 'flex-start',
       minHeight: 44, justifyContent:'center',alignItems:'center',
     },
-    secondaryBtnText: { color: c.accent, fontSize: 15, fontWeight: '500' },
+    secondaryBtnText: { color: c.accent, fontSize: 15, lineHeight:20, letterSpacing:-0.15, fontWeight: '500' },
     emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     emptyCard: {
       backgroundColor: c.panel,
@@ -1943,7 +1943,8 @@ function makeStyles(c: ThemeColors) {
     },
     threadRow: {
       backgroundColor:c.panel, borderWidth:1, borderColor:c.line, borderRadius: 16,
-      paddingHorizontal:14, paddingTop:14, paddingBottom:10,
+      paddingHorizontal:14, paddingTop:14, paddingBottom:12,
+      shadowColor:'#000', shadowOpacity:0.06, shadowOffset:{width:0,height:1}, shadowRadius:3, elevation:1,
     },
     threadFooter: {
       flexDirection: 'row', flexWrap:'wrap', gap:6,
@@ -1955,8 +1956,8 @@ function makeStyles(c: ThemeColors) {
     rowBetweenTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
     rowCenter: { flexDirection: 'row', alignItems: 'center' },
     unreadDot: { position:'absolute',bottom:0,right:-1,width:12,height:12,borderRadius:6,borderWidth:2,borderColor:c.panel,backgroundColor:c.accent },
-    sender: { color: c.ink, fontWeight:'500', fontSize: 16, flex: 1 },
-    timeText: { color: c.muted, fontSize: 12, marginLeft: 8 },
+    sender: { color: c.ink, fontWeight:'500', fontSize: 16, lineHeight:21, letterSpacing:-0.2, flex: 1 },
+    timeText: { color: c.muted, fontSize: 12, lineHeight:18, fontVariant:['tabular-nums'], marginLeft: 8 },
     impBadge: {
       backgroundColor: c.accentSoft,
       color: c.accent,
@@ -1978,8 +1979,8 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 4,
       overflow: 'hidden',
     },
-    cardSubject: { color: c.ink, fontSize: 16, fontWeight: '500', marginTop: 4 },
-    snippet: { color: c.muted, fontSize: 14, lineHeight:20, marginTop: 3 },
+    cardSubject: { color: c.ink, fontSize: 16, lineHeight:21, letterSpacing:-0.2, fontWeight: '500', marginTop: 4 },
+    snippet: { color: c.muted, fontSize: 14, lineHeight:20, marginTop: 4 },
     meta: { color: c.muted, fontSize: 13, marginTop: 2 },
     metaInline: { color: c.muted, fontSize: 11 },
     sectionLabel: { color: c.muted, fontSize: 15, fontWeight: '600' },
@@ -2071,7 +2072,7 @@ function makeStyles(c: ThemeColors) {
       minHeight: 44,
     },
     drawerItemActive: { backgroundColor: c.accentSoft },
-    drawerItemText: { color: c.muted, fontSize: 16, flex: 1 },
+    drawerItemText: { color: c.muted, fontSize: 16, lineHeight:22, letterSpacing:-0.15, flex: 1 },
     drawerBadge: { color: c.muted, fontSize: 11 },
     drawerSectionHeader: {
       flexDirection: 'row',
