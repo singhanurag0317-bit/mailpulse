@@ -101,6 +101,7 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
       }
     }
     if (res.status===401 || res.status===403) throw new Reconnect('Gmail access is unavailable. Check permissions and reconnect.');
+    if(res.status===404&&path.includes('?format=full&fields='))return null as T;
     if (!res.ok) throw new MailboxError('Unable to load mail. Try again.');
     return res.json();
   }
@@ -131,7 +132,7 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
       const result=await read<{messages?:{id:string}[]}>('messages?labelIds=INBOX&maxResults=1&fields=messages(id)');
       return result.messages?.[0]?.id;
     },
-    async list(cursor:string,query:string,folder='Inbox') {
+    async list(cursor:string,query:string,folder='Inbox',snoozed:string[]=[]) {
       const params=new URLSearchParams({labelIds:'INBOX',maxResults:'15'});
       if(folder==='Archived'||folder==='Starred'){
         params.delete('labelIds');
@@ -139,19 +140,25 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
       }
       if (cursor) params.set('pageToken',cursor);
       if (query.trim()) params.set('q',query.trim());
-      const page=await read<{messages?:{id:string}[]; nextPageToken?:string}>('messages?'+params);
+      const offset=Number(cursor)||0;
+      const page=folder==='Snoozed'?{
+        messages:snoozed.slice(offset,offset+15).map(id=>({id})),
+        nextPageToken:snoozed.length>offset+15?String(offset+15):''
+      }:await read<{messages?:{id:string}[]; nextPageToken?:string}>('messages?'+params);
       const ids=page.messages||[];
       const rows=[];
       for(let i=0;i<ids.length;i+=2) {
         const batch=await Promise.all(ids.slice(i,i+2).map(async ({id})=>{
-          const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=full&fields=id,internalDate,labelIds,snippet,payload(headers,mimeType,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))');
+          if(!/^[a-zA-Z0-9_-]+$/.test(id))return null;
+          const msg=await read<Message|null>('messages/'+encodeURIComponent(id)+'?format=full&fields=id,internalDate,labelIds,snippet,payload(headers,mimeType,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))');
+          if(!msg)return null;
           const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value||'';
           const bodyText=body(msg.payload||{},'text/plain')||htmlText(body(msg.payload||{},'text/html'));
           return {id,hasAttachments:hasFile(msg.payload||{}),bodyText:bodyText.slice(0,20000),fromEmail:replyAddress(header('from')),labels:(msg.labelIds||[]).filter(l=>l!=='STARRED'),starred:!!msg.labelIds?.includes('STARRED'),subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
             time:new Date(Number(msg.internalDate)).toISOString(),unread:msg.labelIds?.includes('UNREAD'),
             snippet:previewText(msg.snippet||'')};
         }));
-        rows.push(...batch);
+        rows.push(...batch.filter(row=>row!==null));
       }
       return {rows,next:page.nextPageToken||''};
     },
