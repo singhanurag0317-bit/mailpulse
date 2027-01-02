@@ -1,3 +1,4 @@
+import { PhoneSetup } from './beta/install';
 import { redirect } from 'next/navigation';
 import {
   ArrowRight, Bell, BriefcaseBusiness, CalendarClock, ChevronDown, Inbox,
@@ -104,8 +105,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 <a className={styles.secondary} href="/demo"><Play size={15}/> Explore demo</a>
               </div>
               <div className={styles.phoneActions}>
-                <a className={styles.primary} href={beta||staging?signIn:"#mobile"}>{staging?"Open mobile app":beta?"Install mobile app":"Get the Android app"} <ArrowRight size={17}/></a>
-                <a className={styles.secondary} href={staging?"/demo":beta?signIn:"#start"}>{staging?"Explore demo":"Continue in browser"} <ArrowRight size={16}/></a>
+                <a className={styles.primary} href={beta?signIn:"#mobile"}>{staging?"Set up mobile app":beta?"Install mobile app":"Get the Android app"} <ArrowRight size={17}/></a>
+                <a className={styles.secondary} href={staging||beta?signIn:"#start"}>Continue in browser <ArrowRight size={16}/></a>
               </div>
               <MobileLink/>
             </div>
@@ -128,17 +129,17 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             ))}</div>
           </section>
           <section id="mobile" className={styles.info}>
+            {staging ? <PhoneSetup workspace={signIn} registration={registration}/> : <>
             <div>
               <Bell size={24}/>
-              {staging?<><h2>App for mobile</h2>
-              <p>Open the workspace on your phone and add it to your home screen. {registration?'Sign in to see your saved applications.':'Each browser keeps its own records.'}</p>
-              <a href={signIn}>Open workspace <ArrowRight size={16}/></a></>:beta?<><h2>App for mobile</h2>
+              {beta?<><h2>App for mobile</h2>
               <p>Open the beta on Android or iPhone and choose Install MailPulse on your phone. You can also keep using the browser.</p>
               <a href="/beta">Open the beta <ArrowRight size={16}/></a></>:<><h2>MailPulse for Android</h2>
               <p>The Android app is in private testing. Public downloads aren’t available yet. You can explore the demo in your phone’s browser on Android or iPhone.</p>
               <a href="/demo">Explore demo <ArrowRight size={16}/></a></>}
             </div>
             <MobileLink/>
+            </>}
           </section>
           <section id="start" className={styles.info}>
             <div>
