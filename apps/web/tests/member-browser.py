@@ -55,6 +55,12 @@ with sync_playwright() as pw:
    if '/user' in url:r.fulfill(json=user);return
    if '/logout' in url:r.fulfill(status=204);return
    if '/rest/v1/' in url:
+    if 'member_snoozes' in url:
+     if r.request.method=='POST':
+      assert r.request.post_data_json['owner_id']==user['id']
+      r.fulfill(status=201);return
+     assert 'owner_id=eq.'+user['id'] in url
+     r.fulfill(json=[]);return
     if 'member_priority_rules' in url:
      if r.request.method=='POST':
       body=r.request.post_data_json
@@ -150,6 +156,15 @@ with sync_playwright() as pw:
     last=next(url for url in reversed(reads) if '/messages?' in url and 'maxResults=15' in url)
     assert parse_qs(urlparse(last).query).get('q',[''])[0]==term
    assert p.get_by_role('group',name='Inbox filters').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
+   p.get_by_text('Mail for '+name,exact=True).click()
+   p.get_by_text('Snooze in MailPulse',exact=True).click()
+   p.get_by_role('button',name='In 3 hours').click()
+   expect(p.get_by_text('Snoozed in MailPulse.',exact=True)).to_be_visible()
+   navigate('Snoozed')
+   p.get_by_text('Mail for '+name,exact=True).click()
+   p.get_by_role('button',name='Unsnooze',exact=True).click()
+   expect(p.get_by_text('Returned to your MailPulse inbox.',exact=True)).to_be_visible()
+   navigate('Inbox')
    p.get_by_text('Mail for '+name,exact=True).click()
    frame=p.frame_locator('iframe[title="Email content"]')
    expect(frame.get_by_role('link',name='Details')).to_have_attribute('href','https://example.org/')
