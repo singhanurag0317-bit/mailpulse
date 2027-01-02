@@ -184,8 +184,8 @@ export function ApplicationTracker({ member, candidates, demo = false, onOpenThr
             </div>
           </form>}
           {!editor && <>
-          {!member && <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
-            <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
+          {(!member||pending.length>0) && <details><summary className="cursor-pointer font-semibold">Email signals to review ({pending.length})</summary>
+            <p className="mt-1 text-sm text-muted">Candidates from {demo ? 'fictional email' : member ? 'current Gmail' : 'loaded cached inbox'} metadata. Nothing is tracked automatically.</p>
             {pending.length === 0 ? <p className="mt-3 text-sm text-muted">No untracked signals in these messages.</p> : <ul className="mt-3 space-y-2">
               {pending.map(c => <li key={c.sourceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel p-3">
                 <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{c.subject}</p><p className="mt-1 text-xs text-muted">{c.suggestedStatus || 'Needs review'} · “{c.evidence}”</p></div>
