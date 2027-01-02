@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { Calendar, Lock, Mail, SquareCheck, Menu, X, LogOut } from 'lucide-react';
-import type { ReminderItem } from '@mailpulse/shared';
+import { Bookmark, Briefcase, Users, Star, Archive, SlidersHorizontal } from 'lucide-react';
+import { RulesDrawer } from '@/components/RulesDrawer';
+import { DEFAULT_PRIORITY_RULES, type ApplicationCandidate, type PriorityRule, type ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { ApplicationTracker } from '@/components/ApplicationTracker';
 import { RemindersPanel } from '@/components/RemindersPanel';
@@ -142,11 +144,48 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
   const [tab,setTab] = useState(gmail && (publicSite || new URL(location.href).searchParams.get('view')==='inbox')?'Inbox':'Tracker');
   const [composeHost,setComposeHost] = useState<HTMLDivElement|null>(null);
   const [visited,setVisited] = useState(tab==='Inbox');
-  const tabs=gmail?['Inbox','Tracker','Reminders']:['Tracker','Reminders'];
+  const [candidates,setCandidates]=useState<ApplicationCandidate[]>([]);
+  const [counts,setCounts]=useState<Record<string,number>>({});
+  const [rules,setRules]=useState<PriorityRule[]>(DEFAULT_PRIORITY_RULES);
+  const [drawer,setDrawer]=useState(false);
+  const [ruleState,setRuleState]=useState('loading');
+  useEffect(()=>{
+    let live=true;
+    async function readRules(){
+      const {data,error}=await client.from('member_priority_rules').select('rules').eq('owner_id',user.id);
+      if(!live)return;
+      const saved=data?.[0]?.rules??DEFAULT_PRIORITY_RULES;
+      if(error||!Array.isArray(saved)||!saved.every(r=>r && typeof r.pattern==='string' && typeof r.label==='string' &&
+        typeof r.id==='string' && Number.isFinite(r.weight) && Math.abs(r.weight)<=100 &&
+        ['vip_sender','vip_domain','keyword'].includes(r.type) && ['INTERVIEW','JOB','WORK','CLIENT','SECURITY','FINANCE','GENERAL'].includes(r.category))){
+        setRuleState('error');return;
+      }
+      setRules(saved);setRuleState('ready');
+    }
+    if(gmail)void readRules();
+    return ()=>{live=false;};
+  },[client,user.id,gmail]);
+  async function saveRules(next:PriorityRule[]){
+    if(ruleState!=='ready')return;
+    setRuleState('saving');
+    const {error}=await client.from('member_priority_rules').upsert({owner_id:user.id,rules:next});
+    if(!error)setRules(next);
+    setRuleState('ready');
+    if(error)window.alert('Your rules could not be saved. Please try again.');
+  }
+  const icons:Record<string,typeof Mail>={Important:Bookmark,Inbox:Mail,'Jobs & Interviews':Briefcase,'Work & Clients':Users,Starred:Star,Archived:Archive,Tracker:SquareCheck,Reminders:Calendar,'Priority Rules':SlidersHorizontal};
+  const tabs=gmail?Object.keys(icons):['Tracker','Reminders'];
+  const isMail=(label:string)=>label!=='Tracker'&&label!=='Reminders';
+  const [view,setView]=useState('Inbox');
   function navigate(label:string){
     menu.current?.close();
-    if(label==='Inbox')setVisited(true);
+    if(label==='Priority Rules'){setDrawer(true);return;}
+    if(isMail(label)){setVisited(true);setView(label);}
     setTab(label);
+  }
+  function item(label:string){
+    const Icon=icons[label];
+    return <><Icon size={20}/>{label}{!!counts[label]&&<span aria-hidden className="ml-auto hidden rounded-lg border border-line bg-canvas px-2 text-xs tabular-nums lg:block">{counts[label]}</span>}</>;
   }
   useEffect(()=>{
     const desktop=matchMedia('(min-width:1024px)');
@@ -171,7 +210,11 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
   }
   const add = (item:{title:string;dueAt:string})=>save(store.add(item));
   return <>
-    <dialog id="member-menu" ref={menu} aria-label="Workspace menu"
+    {ruleState==='error'&&<p role="alert" className="p-2 text-sm">Using default rules. Reload to reconnect to your saved rules.</p>}
+    {drawer&&<RulesDrawer open isConnected={ruleState==='ready'} rules={rules} onClose={()=>setDrawer(false)}
+      onAddRule={rule=>void saveRules([{...rule,id:crypto.randomUUID(),createdAt:new Date().toISOString()},...rules])}
+      onDeleteRule={id=>void saveRules(rules.filter(r=>r.id!==id))}/>}
+    <dialog id="member-menu"  ref={menu} aria-label="Workspace menu"
       className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-[min(86vw,340px)] max-w-none overflow-y-auto border-r border-line bg-panel text-ink backdrop:bg-black/60"
       onClick={event=>{if(event.target===event.currentTarget)menu.current?.close();}}>
       <div className="flex min-h-full flex-col gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
@@ -185,8 +228,8 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
         </div>
         <nav aria-label="Mobile navigation" className="space-y-1">
           {tabs.map(label=><button key={label} aria-pressed={tab===label}
-            className="nav-item flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base" onClick={()=>navigate(label)}>
-            {label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}
+            aria-label={label} className="nav-item flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base" onClick={()=>navigate(label)}>
+            {item(label)}
           </button>)}
         </nav>
         <div className="mt-auto border-t border-line pt-3">
@@ -195,15 +238,15 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
         </div>
       </div>
     </dialog>
-    {tab!=='Inbox' && <div className="truncate border-b border-line bg-panel px-4 py-2 text-sm font-semibold lg:hidden">{user.email}</div>}
+    {!isMail(tab) && <div className="truncate border-b border-line bg-panel px-4 py-2 text-sm font-semibold lg:hidden">{user.email}</div>}
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
     {background && <Background client={client} ownerId={user.id}/>}
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    {visited && user.email && <div className={tab==='Inbox'?'flex min-h-0 flex-1 flex-col':'hidden'}>
-      <MemberInbox searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={tab==='Inbox'}/>
+    {visited && user.email && <div className={isMail(tab)?'flex min-h-0 flex-1 flex-col':'hidden'}>
+      <MemberInbox searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={isMail(tab)} view={view} rules={rules} onCounts={setCounts} onCandidates={setCandidates}/>
     </div>}
-    {tab==='Inbox' ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={[]} onCreateFollowUp={add}/> :
+    {isMail(tab) ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={candidates} onCreateFollowUp={add}/> :
       <RemindersPanel member isConnected reminders={items} onCreate={add}
         onToggle={(id,value)=>save(store.change(id,value))} onDelete={id=>save(store.change(id))}/>}
     </div>
@@ -211,8 +254,9 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
       <div className="hidden lg:block lg:empty:hidden" ref={setComposeHost}/>
 
       {tabs.map(label=><button key={label} aria-pressed={tab===label}
-        className="m-1 flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)] lg:m-0 lg:min-h-12 lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-4 lg:text-base lg:hover:bg-elevated"
-        onClick={()=>navigate(label)}>{label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
+        aria-label={label==="Starred"?"Starred mail":label}
+        className={(["Inbox","Important","Tracker","Reminders"].includes(label)?"flex":"hidden lg:flex")+" m-1 min-w-0 min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)] lg:m-0 lg:min-h-12 lg:flex-none lg:flex-row lg:justify-start lg:gap-2 lg:px-2 lg:text-sm xl:text-base lg:hover:bg-elevated"}
+        onClick={()=>navigate(label)}>{item(label)}</button>)}
       <div className="mt-auto hidden border-t border-line px-2 pt-5 lg:block">
         <p className="text-xs font-bold uppercase tracking-wider text-muted">Account</p>
         <p className="mt-2 break-all text-sm font-semibold">{user.email}</p>
