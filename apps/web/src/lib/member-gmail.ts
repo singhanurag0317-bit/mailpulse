@@ -57,6 +57,9 @@ function attachments(part:Part,load:(id:string)=>Promise<{data?:string}>) {
   visit(part);
   return files;
 }
+function hasFile(part:Part):boolean {
+  return !!part.filename||!!part.parts?.some(hasFile);
+}
 function body(part:Part, type:string):string {
   if (part.filename) return '';
   if (part.mimeType===type && part.body?.data) {
@@ -106,10 +109,10 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
     throw new Reconnect('Choose the same Gmail address you used to sign in to MailPulse.');
   return {
     expires,edit,
-    async change(id:string,action:'archive'|'trash'|'read'|'unread'|'star'|'unstar'){
+    async change(id:string,action:'restore'|'archive'|'trash'|'read'|'unread'|'star'|'unstar'){
       const path='messages/'+encodeURIComponent(id);
       if(action==='trash')return read(path+'/trash',{});
-      const operations={archive:{removeLabelIds:['INBOX']},read:{removeLabelIds:['UNREAD']},
+      const operations={restore:{addLabelIds:['INBOX']},archive:{removeLabelIds:['INBOX']},read:{removeLabelIds:['UNREAD']},
         unread:{addLabelIds:['UNREAD']},star:{addLabelIds:['STARRED']},unstar:{removeLabelIds:['STARRED']}};
       return read(path+'/modify',operations[action]);
     },
@@ -128,8 +131,12 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
       const result=await read<{messages?:{id:string}[]}>('messages?labelIds=INBOX&maxResults=1&fields=messages(id)');
       return result.messages?.[0]?.id;
     },
-    async list(cursor:string,query:string) {
+    async list(cursor:string,query:string,folder='Inbox') {
       const params=new URLSearchParams({labelIds:'INBOX',maxResults:'15'});
+      if(folder==='Archived'||folder==='Starred'){
+        params.delete('labelIds');
+        query=[folder==='Archived'?'-in:inbox -in:spam -in:trash -in:drafts -in:sent':'is:starred',query].join(' ');
+      }
       if (cursor) params.set('pageToken',cursor);
       if (query.trim()) params.set('q',query.trim());
       const page=await read<{messages?:{id:string}[]; nextPageToken?:string}>('messages?'+params);
@@ -137,9 +144,10 @@ export async function openMailbox(grant:Grant,email:string,signal:AbortSignal,ed
       const rows=[];
       for(let i=0;i<ids.length;i+=2) {
         const batch=await Promise.all(ids.slice(i,i+2).map(async ({id})=>{
-          const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&fields=id,internalDate,labelIds,snippet,payload(headers)');
+          const msg=await read<Message>('messages/'+encodeURIComponent(id)+'?format=full&fields=id,internalDate,labelIds,snippet,payload(headers,mimeType,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))');
           const header=(name:string)=>msg.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value||'';
-          return {id,starred:!!msg.labelIds?.includes('STARRED'),subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
+          const bodyText=body(msg.payload||{},'text/plain')||htmlText(body(msg.payload||{},'text/html'));
+          return {id,hasAttachments:hasFile(msg.payload||{}),bodyText:bodyText.slice(0,20000),fromEmail:replyAddress(header('from')),labels:(msg.labelIds||[]).filter(l=>l!=='STARRED'),starred:!!msg.labelIds?.includes('STARRED'),subject:header('subject')||'(No subject)',from:header('from')||'Unknown sender',
             time:new Date(Number(msg.internalDate)).toISOString(),unread:msg.labelIds?.includes('UNREAD'),
             snippet:previewText(msg.snippet||'')};
         }));
