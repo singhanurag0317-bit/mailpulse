@@ -231,7 +231,10 @@ export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHos
         <div className="flex gap-2"><button className="btn-primary" disabled={busy}>Send</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={()=>{if(confirm('Discard this draft?')){setDraft(undefined);setError('');}}}>Discard</button></div>
       </form> : selected && content ? <>
-        <button className="btn-secondary" disabled={busy} onClick={()=>{setError('');setSelected(undefined);setContent(undefined);}}>‹ Back</button>
+        <div className="flex items-center justify-between gap-2">
+          <button className="btn-secondary" disabled={busy} onClick={()=>{setError('');setSelected(undefined);setContent(undefined);}}>‹ Back</button>
+          {!wide && compose}
+        </div>
         <h2 className="break-words text-2xl font-bold">{selected.subject}</h2>
         <article className="rounded-xl border border-line bg-panel p-3.5">
           <p className="break-all font-semibold">{selected.from}</p>
