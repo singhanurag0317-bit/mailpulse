@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {Draft} from '@/lib/member-compose';
 import Script from 'next/script';
-import { Mail, RefreshCw, Search, X } from 'lucide-react';
+import { Mail, RefreshCw, Search, X, SquarePen, Layers, ChevronDown, MailOpen } from 'lucide-react';
 import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
 import { formatRelativeTime } from '@/lib/format';
 import { MessageBody } from '@/components/MessageBody';
@@ -11,7 +12,15 @@ import { MessageBody } from '@/components/MessageBody';
 const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachment'};
 type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
-export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) {
+export function MemberInbox({email,activeTab,composeHost,searchHost}:{composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
+  const [wide,setWide]=useState(false);
+  useEffect(()=>{
+    const viewport=matchMedia('(min-width:1024px)');
+    const resize=()=>setWide(viewport.matches);
+    resize();
+    viewport.addEventListener('change',resize);
+    return ()=>viewport.removeEventListener('change',resize);
+  },[]);
   const [draft,setDraft]=useState<Draft>();
   const [notice,setNotice]=useState('');
   const [ready,setReady]=useState(false);
@@ -118,37 +127,97 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
     },({inbox,first})=>{setMail(inbox);setPage(first);});
   }
   function load(cursor='',choice:Filter=filter,term=query) {
-    if(!mail||busy) return;
+    if(!mail||busy||draft) return;
     const search=cursor?applied:term;
     const expression=[filters[choice],search.trim()].filter(Boolean).join(' ');
     void run(()=>mail.list(cursor,expression),next=>{
+      if(!cursor){setSelected(undefined);setContent(undefined);}
       setFilter(choice);setApplied(search);
       setPage(cursor?{...next,rows:[...page.rows,...next.rows]}:next);
     });
   }
-  return <section aria-label="Gmail inbox" className="min-h-0 flex-1 overflow-auto">
+  const sender=(from:string)=>from.replace(/\s*<[^>]+>\s*$/, '').replace(/^"|"$/g,'').trim() || from;
+  const search=(
+        <form className="flex items-center gap-2 text-ink" onSubmit={e=>{e.preventDefault();load();}}>
+          <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-panel px-3">
+            <Search size={18}/><input aria-label="Search inbox" placeholder="Search inbox" value={query} disabled={!!draft} onChange={e=>setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent"/>
+            {query && <button type="button" aria-label="Clear search" onClick={()=>{setQuery('');if(applied)load('',filter,'');}} disabled={busy||!!draft}><X size={18}/></button>}
+          </div>
+          <button className="btn-secondary flex min-h-11 items-center gap-1" disabled={busy||!!draft}>{applied===query?<><RefreshCw size={16}/>Refresh</>:'Search'}</button>
+        </form>
+  );
+  const compose=mail?.edit && !draft && <button className="btn-primary flex items-center justify-center gap-2 px-4 py-2 lg:mb-3 lg:w-full" disabled={busy} onClick={()=>{setNotice('');setError('');setDraft({to:'',subject:'',text:''});}}><SquarePen size={18}/>Compose</button>;
+  const reading=!!draft || !!(selected && content);
+  return <section aria-label="Gmail inbox" className="flex min-h-0 min-w-0 flex-1 flex-col">
     <Script src="https://accounts.google.com/gsi/client" onReady={()=>setReady(true)}
       onError={()=>setError('Could not load Google. Check your connection and reload.')}/>
-    <div className="mx-auto max-w-3xl space-y-3 p-3 sm:p-5">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-[32px] font-extrabold tracking-tight">Inbox</h1>
-        {mail && <button disabled={busy} className="btn-secondary" onClick={()=>{if(!draft||confirm("Discard this draft and disconnect?"))clear();}}>Disconnect</button>}
-      </div>
-      {mail && <div className="space-y-2 rounded-2xl border border-line bg-panel p-3">
-        <p className="break-all text-sm font-semibold">{email}</p>
-        {!mail.edit?<><p className="text-sm text-muted">Read only. Optionally allow sending, archiving, starring, read status and Trash for this tab. Background checks stay read only.</p>
-          <button disabled={busy} className="btn-secondary" onClick={()=>connect(true)}>Enable sending and organizing</button></>:
-          !draft&&<button className="btn-primary" disabled={busy} onClick={()=>{setNotice('');setError('');setDraft({to:'',subject:'',text:''});}}>Compose</button>}
-      </div>}
-      {notice&&<p role="status">{notice}</p>}
-      {error && <p role="alert" className="rounded-xl border border-line bg-panel p-3 text-sm">{error}</p>}
-      {!mail ? <div className="space-y-4 rounded-2xl border border-line bg-panel p-5">
+    {activeTab && wide && composeHost && compose && createPortal(compose,composeHost)}
+    {activeTab && wide && searchHost && mail && createPortal(search,searchHost)}
+    {notice&&<p className="bg-panel px-4 py-2 text-sm" role="status">{notice}</p>}
+    {error && <p role="alert" className="border-b border-line bg-panel p-3 text-sm">{error}</p>}
+    {!mail ? <div className="flex min-h-0 flex-1 overflow-auto p-4"><div className="m-auto w-full max-w-md space-y-4 rounded-2xl border border-line bg-panel p-5">
         <Mail size={30}/><h2 className="text-xl font-bold">Read your Gmail inbox</h2>
         <p className="break-all font-medium">{email}</p>
         <p className="text-sm leading-6 text-muted">Allow read-only access for this tab. MailPulse won’t send, mark as read or change messages. Reloading or signing out clears the connection.</p>
         <button onClick={()=>connect()} disabled={busy||!ready} className="btn-primary w-full disabled:opacity-50">{busy?'Connecting…':'Connect Gmail'}</button>
         {busy && <button className="btn-secondary w-full" onClick={()=>clear()}>Cancel</button>}
-      </div> : draft ? <form className="space-y-3 rounded-xl border border-line bg-panel p-4" onSubmit={event=>{
+      </div></div> :
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <div className={(reading?'hidden lg:flex':'flex')+' min-w-0 w-full shrink-0 flex-col gap-3 overflow-y-auto border-line bg-canvas lg:w-[370px] lg:border-r xl:w-[440px]'}>
+        <div className="shrink-0 space-y-3 px-4 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-[32px] font-extrabold leading-tight tracking-tight">Inbox</h1>
+            {(!wide||!composeHost) && compose}
+          </div>
+          <details className="group">
+            <summary className="mailbox-banner flex cursor-pointer list-none items-center gap-3 p-3">
+              <Layers size={23} className="shrink-0"/>
+              <span className="min-w-0 flex-1"><strong className="block truncate" title={email}>{email}</strong>
+                <span className="text-xs">{mail.edit?'Connected':'Read only'} · Manage account</span></span>
+              <ChevronDown size={18} className="shrink-0 group-open:rotate-180"/>
+            </summary>
+            <div className="mt-2 space-y-2 rounded-xl border border-line bg-panel p-3">
+              <p className="break-all text-sm font-semibold">{email}</p>
+              <button disabled={busy} className="btn-secondary w-full" onClick={()=>{if(!draft||confirm("Discard this draft and disconnect?"))clear();}}>Disconnect</button>
+            </div>
+          </details>
+          {!mail.edit && <button disabled={busy} className="btn-secondary w-full" onClick={()=>connect(true)}>Enable sending and organizing</button>}
+          {(!wide||!searchHost) && search}
+        </div>
+        <div role="group" aria-label="Inbox filters" className="grid shrink-0 grid-cols-4 border-b border-line">
+          {(Object.keys(filters) as Filter[]).map(label=><button key={label} type="button" disabled={busy||!!draft}
+            aria-pressed={filter===label} onClick={()=>{if(label!==filter||query!==applied)load('',label);}}
+            className="min-h-11 border-b-2 border-transparent text-xs font-semibold text-muted aria-pressed:border-accent aria-pressed:text-ink sm:text-sm">{label}</button>)}
+        </div>
+        <div className="min-h-[135px] flex-1 space-y-2.5 overflow-y-auto px-3 pb-4">
+        {busy && <p role="status">Loading mail…</p>}
+        {!busy && !error && !page.rows.length && <p className="p-6 text-center text-muted">{applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
+        {page.rows.map(row=><button key={row.id} aria-pressed={selected?.id===row.id} disabled={busy||!!draft} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+          onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
+          <div className="flex items-center gap-2.5">
+            <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-elevated font-bold">
+              {sender(row.from).slice(0,1).toUpperCase()}
+              {row.unread && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-panel bg-accent"/>}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                {row.unread && <span className="sr-only">Unread</span>}
+                <span title={row.from} className={'flex-1 truncate '+(row.unread?'font-bold':'font-medium')}>{sender(row.from)}</span>
+                {row.starred&&<span aria-label="Starred">★</span>}
+                <time className="text-xs text-muted">{formatRelativeTime(row.time).split(',')[0]}</time>
+              </div>
+              <p className="truncate text-[13px] font-medium text-muted">{email}</p>
+            </div>
+          </div>
+          <p className={'mt-2 line-clamp-2 break-words '+(row.unread?'font-bold':'font-medium')}>{row.subject}</p>
+          <p className="truncate text-sm text-muted">{row.snippet}</p>
+        </button>)}
+        {page.next && <button disabled={busy||!!draft} className="btn-secondary w-full" onClick={()=>load(page.next)}>Load more mail</button>}
+        </div>
+      </div>
+      <div key={draft?'draft':selected?.id||'empty'} className={(reading?'block':'hidden lg:flex')+' min-w-0 flex-1 space-y-4 overflow-y-auto bg-canvas p-4 xl:p-7 [&_.btn-primary]:px-4'}>
+        {!wide && reading && !mail.edit && <button disabled={busy} className="btn-secondary" onClick={()=>connect(true)}>Enable sending and organizing</button>}
+        {draft ? <form className="space-y-3 rounded-xl border border-line bg-panel p-4" onSubmit={event=>{
         event.preventDefault();
         if(!busy && confirm('Send from '+email+' to '+draft.to+'?')){
           void run(()=>mail.send(draft),()=>{setDraft(undefined);setNotice('Sent via Gmail.');});
@@ -187,34 +256,12 @@ export function MemberInbox({email,activeTab}:{email:string;activeTab:boolean}) 
             </div>)}
           </section>}
         </article>
-      </> : <>
-        <form className="flex items-center gap-2" onSubmit={e=>{e.preventDefault();load();}}>
-          <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-panel px-3">
-            <Search size={18}/><input aria-label="Search inbox" placeholder="Search inbox" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent"/>
-            {query && <button type="button" aria-label="Clear search" onClick={()=>{setQuery('');if(applied)load('',filter,'');}} disabled={busy}><X size={18}/></button>}
-          </div>
-          <button className="btn-secondary flex min-h-11 items-center gap-1" disabled={busy}>{applied===query?<><RefreshCw size={16}/>Refresh</>:'Search'}</button>
-        </form>
-        <div role="group" aria-label="Inbox filters" className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-panel p-1">
-          {(Object.keys(filters) as Filter[]).map(label=><button key={label} type="button" disabled={busy}
-            aria-pressed={filter===label} onClick={()=>{if(label!==filter||query!==applied)load('',label);}}
-            className="min-h-11 rounded-xl text-xs font-semibold text-muted aria-pressed:bg-ink aria-pressed:text-canvas sm:text-sm">{label}</button>)}
-        </div>
-        {busy && <p role="status">Loading mail…</p>}
-        {!busy && !error && !page.rows.length && <p className="p-6 text-center text-muted">{applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
-        {page.rows.map(row=><button key={row.id} disabled={busy} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent"
-          onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
-          <div className="flex items-center gap-2">
-            {row.starred&&<span aria-label="Starred">★</span>}
-            {row.unread && <span aria-label="Unread" className="h-2 w-2 shrink-0 rounded-full bg-accent"/>}
-            <span className={'flex-1 truncate '+(row.unread?'font-bold':'font-medium')}>{row.from}</span>
-            <time className="text-xs text-muted">{formatRelativeTime(row.time).split(',')[0]}</time>
-          </div>
-          <p className={'mt-2 line-clamp-2 break-words '+(row.unread?'font-bold':'font-medium')}>{row.subject}</p>
-          <p className="truncate text-sm text-muted">{row.snippet}</p>
-        </button>)}
-        {page.next && <button disabled={busy} className="btn-secondary w-full" onClick={()=>load(page.next)}>Load more mail</button>}
-      </>}
-    </div>
+      </> : <div className="m-auto text-center">
+          <MailOpen size={42} strokeWidth={1.4} className="mx-auto mb-4 text-muted"/>
+          <h2 className="text-xl font-bold">Select a message</h2>
+          <p className="mt-1 text-sm text-muted">Choose an email from your inbox to read it here.</p>
+        </div>}
+      </div>
+    </div>}
   </section>;
 }
