@@ -7,6 +7,7 @@ create table mp_private.gmail_links(
  secret_id uuid not null unique,
  primary key(owner_id,address)
 );
+alter table mp_private.gmail_links enable row level security;
 create function mp_private.clear_link() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  delete from vault.secrets where id=old.secret_id;
