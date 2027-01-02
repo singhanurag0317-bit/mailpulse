@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
-import { Calendar, Lock, Mail, SquareCheck } from 'lucide-react';
+import { Calendar, Lock, Mail, SquareCheck, Menu, X, LogOut } from 'lucide-react';
 import type { ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
 import { ApplicationTracker } from '@/components/ApplicationTracker';
@@ -18,6 +18,7 @@ export function MemberWorkspace({url,publishableKey,background,publicSite=false,
   const [user,setUser] = useState<User|null>(null);
   const [busy,setBusy] = useState(true);
   const [checking,setChecking] = useState(true);
+  const menu = useRef<HTMLDialogElement>(null);
   const [searchHost,setSearchHost] = useState<HTMLDivElement|null>(null);
   const [failure,setFailure] = useState('');
   useEffect(() => {
@@ -79,13 +80,18 @@ export function MemberWorkspace({url,publishableKey,background,publicSite=false,
     setBusy(false);
   }
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-    <WorkspaceHeader actions={user ? <button className="icon-button text-xs" onClick={signOut}>Sign out</button> :
-      publicSite && <a href="/" className="icon-button text-sm">Home</a>}>
+    <WorkspaceHeader
+      leading={user && <button type="button" className="icon-button shrink-0 lg:hidden" aria-label="Menu"
+        aria-haspopup="dialog" aria-controls="member-menu" onClick={()=>menu.current?.showModal()}>
+        <Menu size={22} aria-hidden/><span className="text-[11px] font-semibold md:hidden">Menu</span>
+      </button>}
+      actions={user ? <button className="icon-button hidden text-xs lg:inline-flex" onClick={signOut}>Sign out</button> :
+        publicSite && <a href="/" className="icon-button hidden text-sm lg:inline-flex">Home</a>}>
       <div ref={setSearchHost} className="hidden w-full max-w-xl lg:block"/>
     </WorkspaceHeader>
     <Install signedIn={!!user}/>
     {publicSite && checking ? <div role="status" className="m-auto text-muted">Opening MailPulse…</div> :
-    user && ref.current ? <Tools searchHost={searchHost} publicSite={publicSite} gmail={gmail} background={background} key={user.id} client={ref.current} user={user}/> :
+    user && ref.current ? <Tools menu={menu} signOut={signOut} searchHost={searchHost} publicSite={publicSite} gmail={gmail} background={background} key={user.id} client={ref.current} user={user}/> :
       <main className="unlock-page member-login min-h-0">
         <style>{`
           @media(max-height:610px) {
@@ -129,11 +135,25 @@ export function MemberWorkspace({url,publishableKey,background,publicSite=false,
   </div>;
 }
 
-function Tools({client,user,background,gmail,publicSite,searchHost}:{publicSite:boolean;searchHost:HTMLDivElement|null;gmail:boolean;background:boolean;client:SupabaseClient;user:User}) {
+function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}:{
+  menu:React.RefObject<HTMLDialogElement|null>;signOut:()=>Promise<void>;
+  publicSite:boolean;searchHost:HTMLDivElement|null;gmail:boolean;background:boolean;client:SupabaseClient;user:User}) {
   const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
   const [tab,setTab] = useState(gmail && (publicSite || new URL(location.href).searchParams.get('view')==='inbox')?'Inbox':'Tracker');
   const [composeHost,setComposeHost] = useState<HTMLDivElement|null>(null);
   const [visited,setVisited] = useState(tab==='Inbox');
+  const tabs=gmail?['Inbox','Tracker','Reminders']:['Tracker','Reminders'];
+  function navigate(label:string){
+    menu.current?.close();
+    if(label==='Inbox')setVisited(true);
+    setTab(label);
+  }
+  useEffect(()=>{
+    const desktop=matchMedia('(min-width:1024px)');
+    const close=()=>{if(desktop.matches)menu.current?.close();};
+    desktop.addEventListener('change',close);
+    return ()=>desktop.removeEventListener('change',close);
+  },[menu]);
   const [items,setItems] = useState<ReminderItem[]>([]);
   const [failure,setFailure] = useState('');
   const revision = useRef(0);
@@ -151,6 +171,30 @@ function Tools({client,user,background,gmail,publicSite,searchHost}:{publicSite:
   }
   const add = (item:{title:string;dueAt:string})=>save(store.add(item));
   return <>
+    <dialog id="member-menu" ref={menu} aria-label="Workspace menu"
+      className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-[min(86vw,340px)] max-w-none overflow-y-auto border-r border-line bg-panel text-ink backdrop:bg-black/60"
+      onClick={event=>{if(event.target===event.currentTarget)menu.current?.close();}}>
+      <div className="flex min-h-full flex-col gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Mail size={22}/>MailPulse</span>
+          <button className="icon-button h-11 w-11" aria-label="Close menu" onClick={()=>menu.current?.close()}><X size={20}/></button>
+        </div>
+        <div className="mailbox-banner p-4">
+          <p className="text-xs text-white/80">Signed in as</p>
+          <p className="mt-1 break-all text-sm font-bold">{user.email}</p>
+        </div>
+        <nav aria-label="Mobile navigation" className="space-y-1">
+          {tabs.map(label=><button key={label} aria-pressed={tab===label}
+            className="nav-item flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-base" onClick={()=>navigate(label)}>
+            {label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}
+          </button>)}
+        </nav>
+        <div className="mt-auto border-t border-line pt-3">
+          <button className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 font-semibold hover:bg-elevated"
+            onClick={()=>{menu.current?.close();void signOut();}}><LogOut size={20}/>Sign out</button>
+        </div>
+      </div>
+    </dialog>
     {tab!=='Inbox' && <div className="truncate border-b border-line bg-panel px-4 py-2 text-sm font-semibold lg:hidden">{user.email}</div>}
     {failure && <div role="alert" className="p-2 text-sm">{failure} <button className="underline" onClick={refresh}>Refresh</button></div>}
     {background && <Background client={client} ownerId={user.id}/>}
@@ -166,9 +210,9 @@ function Tools({client,user,background,gmail,publicSite,searchHost}:{publicSite:
     <nav aria-label="Workspace" className="flex shrink-0 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] lg:order-first lg:w-[222px] lg:flex-col lg:gap-1 lg:overflow-auto lg:border-r lg:border-t-0 lg:p-3 xl:w-[260px]">
       <div className="hidden lg:block lg:empty:hidden" ref={setComposeHost}/>
 
-      {(gmail?['Inbox','Tracker','Reminders']:['Tracker','Reminders']).map(label=><button key={label} aria-pressed={tab===label}
+      {tabs.map(label=><button key={label} aria-pressed={tab===label}
         className="m-1 flex min-h-14 flex-1 flex-col items-center justify-center rounded-xl text-xs font-semibold aria-pressed:bg-[var(--accent-soft)] lg:m-0 lg:min-h-12 lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:px-4 lg:text-base lg:hover:bg-elevated"
-        onClick={()=>{if(label==='Inbox') setVisited(true);setTab(label);}}>{label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
+        onClick={()=>navigate(label)}>{label==='Inbox'?<Mail size={21}/>:label==='Tracker'?<SquareCheck size={21}/>:<Calendar size={21}/>}{label}</button>)}
       <div className="mt-auto hidden border-t border-line px-2 pt-5 lg:block">
         <p className="text-xs font-bold uppercase tracking-wider text-muted">Account</p>
         <p className="mt-2 break-all text-sm font-semibold">{user.email}</p>
