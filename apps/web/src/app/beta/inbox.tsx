@@ -6,14 +6,18 @@ import type {Draft} from '@/lib/member-compose';
 import Script from 'next/script';
 import { Mail, RefreshCw, Search, X, SquarePen, Layers, ChevronDown, MailOpen } from 'lucide-react';
 import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
-import { applicationCandidate, type ApplicationCandidate, scoreEmail, type PriorityRule } from '@mailpulse/shared';
+import { HiringHint } from '@/components/HiringHint';
+import { extractEvents, applicationCandidate, type ApplicationCandidate, scoreEmail, type PriorityRule } from '@mailpulse/shared';
 import { categoryMeta, formatRelativeTime } from '@/lib/format';
 import { MessageBody } from '@/components/MessageBody';
 
 const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachment'};
 type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
-export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox",rules,onCounts,onCandidates}:{onCandidates?:(c:ApplicationCandidate[])=>void;view?:string;rules?:PriorityRule[];onCounts?:(counts:Record<string,number>)=>void;composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
+export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox",rules,onCounts,onCandidates,snoozes={},onSnooze,onReminder}:{
+  snoozes?:Record<string,string>;onSnooze?:(id:string,hours:number)=>Promise<boolean>;
+  onReminder?:(item:{title:string;dueAt:string})=>Promise<boolean>;
+  onCandidates?:(c:ApplicationCandidate[])=>void;view?:string;rules?:PriorityRule[];onCounts?:(counts:Record<string,number>)=>void;composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
   const [wide,setWide]=useState(false);
   useEffect(()=>{
     const viewport=matchMedia('(min-width:1024px)');
@@ -37,11 +41,17 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
   const controller=useRef<AbortController|null>(null);
   const epoch=useRef(0);
 
-  const folder=view==='Archived'||view==='Starred'?view:'Inbox';
+  const folder=view==='Snoozed'||view==='Archived'||view==='Starred'?view:'Inbox';
   const previous=useRef(view);
-  const scored=useMemo(()=>page.rows.map(row=>({...row,priority:scoreEmail({
+  const events=useMemo(()=>selected&&content?extractEvents({subject:selected.subject,text:content.bodyText.slice(0,20000),referenceDateIso:selected.time}):[],[content,selected]);
+  const scored=useMemo(()=>page.rows.filter(row=>{
+    if(folder==='Inbox')return !snoozes[row.id];
+    if(folder!=='Snoozed')return true;
+    return !!snoozes[row.id]&&(filter!=='Unread'||row.unread)&&(filter!=='Starred'||row.starred)&&(filter!=='Files'||row.hasAttachments)&&
+      [row.subject,row.from,row.snippet,row.bodyText].join(' ').toLowerCase().includes(applied.toLowerCase());
+  }).map(row=>({...row,priority:scoreEmail({
     ...row,isStarred:row.starred,isGmailImportant:row.labels.includes('IMPORTANT')
-  },rules)})),[page,rules]);
+  },rules)})),[page,rules,snoozes,folder,filter,applied]);
   useEffect(()=>{
     onCandidates?.(page.rows.flatMap(r=>applicationCandidate(r.id,r.subject,r.snippet)??[]));
   },[page,onCandidates]);
@@ -63,7 +73,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     const old=previous.current;
     previous.current=view;
     setSelected(undefined);setContent(undefined);setQuery('');setNotice('');
-    if(mail&&(folder!=='Inbox'||old==='Archived'||old==='Starred'||filter!=='All'||applied)){
+    if(mail&&(folder!=='Inbox'||old==='Snoozed'||old==='Archived'||old==='Starred'||filter!=='All'||applied)){
       setPage(empty);load('','All','');
     }
   },[view,busy,draft,mail,filter,applied,folder]);
@@ -74,6 +84,14 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     const timer=setTimeout(()=>load(page.next),750);
     return ()=>clearTimeout(timer);
   },[activeTab,folder,view,busy,draft,selected,error,page,rows,query,applied]);
+  function defer(hours:number){
+    if(!selected||!onSnooze||busy)return;
+    void run(()=>onSnooze(selected.id,hours),ok=>{
+      if(!ok){setError('Could not update snooze. Please retry.');return;}
+      setNotice(hours?'Snoozed in MailPulse.':'Returned to your MailPulse inbox.');
+      setSelected(undefined);setContent(undefined);
+    });
+  }
   function clear(message='') {
     setDraft(undefined);setNotice('');
     epoch.current++;
@@ -161,14 +179,14 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     void run(async()=>{
       const grant=await authorize(email,edit);
       const inbox=await openMailbox(grant,email,session.signal,edit);
-      return {inbox,first:edit?page:await inbox.list('','',folder)};
+      return {inbox,first:edit?page:await inbox.list('','',folder,Object.keys(snoozes))};
     },({inbox,first})=>{setMail(inbox);setPage(first);});
   }
   function load(cursor='',choice:Filter=filter,term=query) {
     if(!mail||busy||draft) return;
     const search=cursor?applied:term;
     const expression=[filters[choice],search.trim()].filter(Boolean).join(' ');
-    void run(()=>mail.list(cursor,expression,folder),next=>{
+    void run(()=>mail.list(cursor,expression,folder,Object.keys(snoozes)),next=>{
       if(!cursor){setSelected(undefined);setContent(undefined);}
       setFilter(choice);setApplied(search);
       setPage(cursor?{...next,rows:[...page.rows,...next.rows]}:next);
@@ -249,6 +267,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
           </div>
           <p className={'mt-2 line-clamp-2 break-words '+(row.unread?'font-bold':'font-medium')}>{row.subject}</p>
           <p className="truncate text-sm text-muted">{row.snippet}</p>
+          {snoozes[row.id]&&<p className="text-sm font-semibold">Until {new Date(snoozes[row.id]).toLocaleString()}</p>}
           {(row.priority.tier!=='NORMAL'||row.priority.category!=='GENERAL')&&<div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
             {row.priority.tier!=='NORMAL'&&<span className="rounded-md bg-ink px-2 py-1 text-canvas">Important · {row.priority.tier}</span>}
             {row.priority.category!=='GENERAL'&&<span className="rounded-md border border-line bg-elevated px-2 py-1">{categoryMeta(row.priority.category).label}</span>}
@@ -292,6 +311,27 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
             <button className="btn-secondary" disabled={busy} onClick={()=>change(folder==='Archived'?'restore':'archive')}>{folder==='Archived'?'Move to inbox':'Archive'}</button>
             <button className="btn-secondary" disabled={busy} onClick={()=>change('trash')}>Trash</button>
           </div>}
+          <HiringHint subject={selected.subject} snippet={selected.snippet}/>
+          {onSnooze&&folder==='Inbox'&&<details className="my-3">
+            <summary className="cursor-pointer py-2 text-sm font-semibold">Snooze in MailPulse</summary>
+            <div className="flex flex-wrap gap-2">{[3,24,72,168].map((hours,i)=>
+              <button className="btn-secondary" key={hours} disabled={busy} onClick={()=>defer(hours)}>{['In 3 hours','In 1 day','In 3 days','Next week'][i]}</button>)}</div>
+          </details>}
+          {folder==='Snoozed'&&<button className="btn-secondary" disabled={busy} onClick={()=>defer(0)}>Unsnooze</button>}
+          {events.length>0&&<details className="my-3">
+            <summary className="cursor-pointer py-2 font-semibold">Dates in this email ({events.length})</summary>
+            {events.map((ev,i)=><div key={i} className="space-y-2 rounded-xl bg-elevated p-3">
+              <p className="text-sm">{ev.displayLabel}</p>
+              <div className="flex flex-wrap gap-2">
+              {onReminder&&<button disabled={busy} className="btn-secondary" onClick={()=>{
+                const when=new Date(ev.dateIso+(ev.hasTime?'':'T09:00:00'));
+                if(!window.confirm('Save reminder for '+when.toLocaleString()+' (your local time)?'))return;
+                void run(()=>onReminder({title:ev.title,dueAt:when.toISOString()}),ok=>{if(ok)setNotice('Reminder saved.');});
+              }}>Remind</button>}
+              <a href={ev.calendarUrl} className="btn-primary" target="_blank" rel="noopener noreferrer">Add to Calendar</a>
+              </div>
+            </div>)}
+          </details>}
           <MessageBody message={content}/>
           {content.files.length>0 && <section aria-label="Attachments" className="mt-4 space-y-2 border-t border-line pt-3">
             <h3 className="text-sm font-semibold">Attachments · {content.files.length}</h3>
