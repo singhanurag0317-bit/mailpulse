@@ -45,7 +45,7 @@ export function RulesDrawer({
   };
 
   return (
-    <div className="workspace-modal fixed inset-0 z-50 flex justify-end bg-black/40">
+    <div role="dialog" aria-label="Priority Rules" onKeyDown={e=>{if(e.key==="Escape")onClose();}} className="workspace-modal fixed inset-0 z-50 flex justify-end bg-black/40">
       <div className="flex h-full w-full max-w-md flex-col border-l border-line bg-canvas shadow-xl">
         <div className="flex items-center justify-between border-b border-line bg-panel px-2.5 py-[7px]">
           <div>
@@ -55,7 +55,7 @@ export function RulesDrawer({
             </p>
           </div>
           <button
-            onClick={onClose}
+            aria-label="Close priority rules" onClick={onClose}
             className="grid h-11 w-11 shrink-0 place-items-center rounded p-1 text-muted hover:bg-elevated hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -78,7 +78,7 @@ export function RulesDrawer({
             </div>
             <input
               required
-              value={label}
+              maxLength={80} value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Rule name (e.g. My Manager)"
               className="w-full rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
@@ -86,7 +86,7 @@ export function RulesDrawer({
             <div className="flex gap-2">
               <input
                 required
-                value={pattern}
+                maxLength={320} value={pattern}
                 onChange={(e) => setPattern(e.target.value)}
                 placeholder={
                   type === 'vip_sender'
@@ -95,7 +95,7 @@ export function RulesDrawer({
                       ? 'company.com'
                       : 'interview|offer|urgent'
                 }
-                className="flex-1 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
+                className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs outline-none focus:border-ink/40"
               />
               <input
                 type="number"
@@ -143,7 +143,7 @@ export function RulesDrawer({
                 {isConnected && (
                   <button
                     onClick={() => onDeleteRule(rule.id)}
-                    title="Delete rule"
+                    aria-label={`Delete rule ${rule.label}`} title="Delete rule"
                     className="grid h-11 w-11 shrink-0 place-items-center rounded p-1 text-muted hover:bg-elevated hover:text-ink"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

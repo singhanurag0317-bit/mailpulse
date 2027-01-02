@@ -1,0 +1,14 @@
+{
+  "name":"MailPulse Beta",
+  "short_name":"MailPulse",
+  "id":"/beta",
+  "scope":"/beta",
+  "start_url":"/beta",
+  "display":"standalone",
+  "background_color":"#141414",
+  "theme_color":"#141414",
+  "icons":[
+    {"src":"/beta/icon?size=192","sizes":"192x192","type":"image/png"},
+    {"src":"/beta/icon?size=512","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

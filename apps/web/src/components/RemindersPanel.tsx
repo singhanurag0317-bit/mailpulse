@@ -10,6 +10,7 @@ interface RemindersPanelProps {
   reminders: ReminderItem[];
   isConnected: boolean;
   demo?: boolean;
+  member?: boolean;
   onToggle: (id: string, completed: boolean) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onCreate: (item: { title: string; dueAt: string; calendarUrl: string }) => Promise<boolean>;
@@ -54,7 +55,7 @@ function ScheduledDeliveryStatus({ connected }: { connected: boolean }) {
   </details>;
 }
 
-export function RemindersPanel({ reminders, isConnected, demo = false, onToggle, onDelete, onCreate }: RemindersPanelProps) {
+export function RemindersPanel({ member, reminders, isConnected, demo = false, onToggle, onDelete, onCreate }: RemindersPanelProps) {
   const [title, setTitle] = useState('');
   const [hours, setHours] = useState(24);
   const [dueLocal, setDueLocal] = useState('');
@@ -143,7 +144,7 @@ export function RemindersPanel({ reminders, isConnected, demo = false, onToggle,
             </div>
           ))}
         </section>)}
-        {!demo && <ScheduledDeliveryStatus connected={isConnected} />}
+        {!member && <>{!demo && <ScheduledDeliveryStatus connected={isConnected} />}</>}
       </div>
     </main>
   );
