@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import type {Draft} from '@/lib/member-compose';
 import Script from 'next/script';
 import { Mail, RefreshCw, Search, X, SquarePen, Layers, ChevronDown, MailOpen } from 'lucide-react';
-import { authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
+import { googleCode, type LinkService, accountLimit, combinedPage, authorize, openMailbox, MailboxError, Reconnect, type Mailbox, type Page } from '@/lib/member-gmail';
 import { HiringHint } from '@/components/HiringHint';
 import { extractEvents, applicationCandidate, type ApplicationCandidate, scoreEmail, type PriorityRule } from '@mailpulse/shared';
 import { categoryMeta, formatRelativeTime } from '@/lib/format';
@@ -14,8 +14,8 @@ import { MessageBody } from '@/components/MessageBody';
 const filters={All:'',Unread:'is:unread',Starred:'is:starred',Files:'has:attachment'};
 type Filter=keyof typeof filters;
 const empty:Page={rows:[],next:''};
-export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox",rules,onCounts,onCandidates,snoozes={},onSnooze,onReminder}:{
-  snoozes?:Record<string,string>;onSnooze?:(id:string,hours:number)=>Promise<boolean>;
+export function MemberInbox({links,email,activeTab,composeHost,searchHost,view="Inbox",rules,onCounts,onCandidates,snoozes={},onSnooze,onReminder}:{
+  links?:LinkService;snoozes?:Record<string,string>;onSnooze?:(id:string,hours:number)=>Promise<boolean>;
   onReminder?:(item:{title:string;dueAt:string})=>Promise<boolean>;
   onCandidates?:(c:ApplicationCandidate[])=>void;view?:string;rules?:PriorityRule[];onCounts?:(counts:Record<string,number>)=>void;composeHost?:HTMLDivElement|null;searchHost?:HTMLDivElement|null;email:string;activeTab:boolean}) {
   const [wide,setWide]=useState(false);
@@ -31,13 +31,22 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [mail,setMail]=useState<Mailbox|null>(null);
+  const [accounts,setAccounts]=useState<Mailbox[]>([]);
+  const [checking,setChecking]=useState(!!links);
+  const [persistent,setPersistent]=useState(false);
+  const [temporary,setTemporary]=useState(false);
+  const [missing,setMissing]=useState<string[]>([]);
+  const [scope,setScope]=useState('');
+  const picker=useRef<HTMLDetailsElement>(null);
+  const sessions=useRef(new Map<string,AbortController>());
+  const visible=useMemo(()=>scope?accounts.filter(a=>a.email===scope):accounts,[scope,accounts]);
   const [page,setPage]=useState(empty);
   const [filter,setFilter]=useState<Filter>('All');
   const [query,setQuery]=useState('');
   const [applied,setApplied]=useState('');
   const [selected,setSelected]=useState<Page['rows'][number]>();
   const [content,setContent]=useState<Awaited<ReturnType<Mailbox['message']>>>();
+  const mail=selected?accounts.find(a=>a.email===selected.account):visible[0];
   const controller=useRef<AbortController|null>(null);
   const epoch=useRef(0);
 
@@ -97,19 +106,67 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     epoch.current++;
     controller.current?.abort();
     controller.current=null;
-    setContent(undefined);setSelected(undefined);setMail(null);setPage(empty);
+    sessions.current.forEach(c=>c.abort());sessions.current.clear();setAccounts([]);setScope('');
+    setContent(undefined);setSelected(undefined);setPage(empty);
     setFilter('All');setQuery('');setApplied('');setError(message);setBusy(false);
   }
   useEffect(()=>{
     const leave=()=>clear();
+    const resume=(e:PageTransitionEvent)=>{if(e.persisted)location.reload();};
+    window.addEventListener('pageshow',resume);
     window.addEventListener('pagehide',leave);
-    return ()=>{window.removeEventListener('pagehide',leave);epoch.current++;controller.current?.abort();};
+    return ()=>{window.removeEventListener('pageshow',resume);window.removeEventListener('pagehide',leave);epoch.current++;controller.current?.abort();sessions.current.forEach(c=>c.abort());sessions.current.clear();};
   },[]);
   useEffect(()=>{
-    if(!mail) return;
-    const timeout=setTimeout(()=>clear('Gmail session expired. Connect again.'),Math.max(0,mail.expires-Date.now()));
+    let active=true;
+    if(!links)return;
+    const restored=new Map<string,AbortController>();
+    void (async()=>{
+      try{
+        const state=await links('list');
+        if(!active)return;
+        setPersistent(!!state.enabled);
+        if(!state.enabled)return;
+        const saved=(state.accounts||[]).slice(0,accountLimit);
+        const result=await Promise.allSettled(saved.map(async address=>{
+          const c=new AbortController();restored.set(address,c);
+          const renew=()=>links('refresh',address);
+          const grant=await renew();
+          if(!active)throw new Error();
+          return openMailbox(grant,address,c.signal,true,email,renew);
+        }));
+        if(!active)return;
+        const connected:Mailbox[]=[],failed:string[]=[];
+        result.forEach((r,i)=>{
+          if(r.status==='fulfilled'){
+            connected.push(r.value);
+            sessions.current.set(r.value.email,restored.get(saved[i])!);
+          }else failed.push(saved[i]);
+        });
+        setMissing(failed);
+        if(connected.length)switchTo(connected,'');
+      }catch{if(active)setNotice('Could not restore Gmail. Reload to retry or connect temporarily.');}
+      finally{if(active)setChecking(false);}
+    })();
+    return ()=>{active=false;restored.forEach(c=>c.abort());};
+  },[links,email]);
+  useEffect(()=>{
+    const temporaryAccounts=accounts.filter(a=>!a.remembered);
+    if(!temporaryAccounts.length)return;
+    const timeout=setTimeout(()=>{
+      const expired=temporaryAccounts.filter(a=>a.expires<=Date.now());
+      if(!expired.length)return;
+      const keep=accounts.filter(a=>!expired.includes(a));
+      expired.forEach(a=>{sessions.current.get(a.email)?.abort();sessions.current.delete(a.email);});
+      if(!keep.length){clear('Gmail session expired. Connect again.');return;}
+      setAccounts(keep);
+      if(!keep.some(a=>a.email===scope))setScope('');
+      if(expired.includes(mail!)){setDraft(undefined);setSelected(undefined);setContent(undefined);}
+      setPage(prev=>({...prev,rows:prev.rows.filter(r=>keep.some(a=>a.email===r.account))}));
+      setNotice('Reconnect expired Gmail accounts: '+expired.map(a=>a.email).join(', '));
+    },Math.max(0,Math.min(...temporaryAccounts.map(a=>a.expires))-Date.now()+30));
     return ()=>clearTimeout(timeout);
-  },[mail]);
+  },[accounts,scope,mail]);
 
   async function run<T>(work:()=>Promise<T>,done:(result:T)=>void) {
     setNotice('');
@@ -120,7 +177,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
       if (current===epoch.current) done(result);
     } catch(e) {
       if (current!==epoch.current) return;
-      if (e instanceof Reconnect) clear(e.message);
+      if (e instanceof Reconnect && !accounts.length) clear(e.message);
       else setError(e instanceof MailboxError ? e.message : 'Gmail could not load. Please retry.');
     } finally { if(current===epoch.current) setBusy(false); }
   }
@@ -132,12 +189,13 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
       checking=true;
       const current=epoch.current;
       try {
-        const id=await mail.newest();
-        if(active && epoch.current===current && page.rows[0]?.id!==id)
-          void run(()=>mail.list('',''),setPage);
+        const heads=await Promise.allSettled(visible.map(a=>a.newest()));
+        if(active && epoch.current===current && heads.some((h,i)=>h.status==='fulfilled'&&
+          page.rows.find(r=>r.account===visible[i].email)?.gmailId!==h.value))
+          void run(()=>combinedPage(visible,'','','Inbox',[]),setPage);
       } catch(e) {
         if(active && epoch.current===current){
-          if(e instanceof Reconnect)clear(e.message);
+          if(e instanceof Reconnect)setError(e.message);
           else if(e instanceof MailboxError)setError(e.message);
         }
       } finally {checking=false;}
@@ -146,7 +204,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     document.addEventListener('visibilitychange',check);
     window.addEventListener('online',check);
     return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check);};
-  },[folder,draft,activeTab,filter,mail,selected,busy,query,applied,error,page]);
+  },[visible,folder,draft,activeTab,filter,mail,selected,busy,query,applied,error,page]);
   function saveFile(file:Awaited<ReturnType<Mailbox['message']>>['files'][number]){
     if(busy || !activeTab)return;
     void run(file.download,blob=>{
@@ -162,7 +220,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     if(!mail?.edit||!selected||busy)return;
     if(action==='trash'&&!window.confirm('Move this message to Gmail Trash?'))return;
     const row=selected;
-    void run(()=>mail.change(row.id,action),()=>{
+    void run(()=>mail.change(row.gmailId,action),()=>{
       const updated={...row,starred:action==='star'||(action!=='unstar'&&row.starred),
         unread:action==='unread'||(action!=='read'&&row.unread)};
       const remove=action==='restore'||(view==='Starred'&&!updated.starred)||action==='archive'||action==='trash'||(filter==='Unread'&&!updated.unread)||(filter==='Starred'&&!updated.starred);
@@ -172,24 +230,58 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
       setNotice(action==='restore'?'Moved to Inbox.':action==='archive'?'Archived in Gmail.':action==='trash'?'Moved to Trash.':'Updated in Gmail.');
     });
   }
-  function connect(edit=false) {
-    controller.current?.abort();
+  function switchTo(next:Mailbox[],address:string) {
+    if(picker.current)picker.current.open=false;
+    setSelected(undefined);setContent(undefined);setQuery('');setApplied('');setFilter('All');
+    setScope(address);setAccounts(next);setPage(empty);
+    if(!next.length){clear();return;}
+    const targets=address?next.filter(a=>a.email===address):next;
+    void run(()=>combinedPage(targets,'','',folder,Object.keys(snoozes)),setPage);
+  }
+  function disconnect(address:string){
+    const remove=()=>{
+      sessions.current.get(address)?.abort();sessions.current.delete(address);
+      setMissing(prev=>prev.filter(a=>a!==address));
+      switchTo(accounts.filter(a=>a.email!==address),scope===address?'':scope);
+    };
+    if(links&&(missing.includes(address)||accounts.some(a=>a.email===address&&a.remembered)))
+      void run(()=>links('remove',address),remove);
+    else remove();
+  }
+  function connect(upgrade=false,additional=false,readOnly=false,retry=''){
+    if(busy||draft||checking||(!retry&&!upgrade&&accounts.length+missing.length>=accountLimit))return;
+    const expected=retry||(upgrade?mail?.email:additional?'':email);
+    if(expected===undefined)return;
     const session=new AbortController();
     controller.current=session;
     void run(async()=>{
-      const grant=await authorize(email,edit);
-      const inbox=await openMailbox(grant,email,session.signal,edit);
-      return {inbox,first:edit?page:await inbox.list('','',folder,Object.keys(snoozes))};
-    },({inbox,first})=>{setMail(inbox);setPage(first);});
+      const save=links&&persistent&&(!temporary||!!retry)&&!readOnly;
+      const grant=save?await links!('link',expected,await googleCode(expected)):await authorize(expected,!readOnly);
+      if(session.signal.aborted)throw new MailboxError('Cancelled.');
+      const address=save&&'email' in grant?String(grant.email):expected;
+      const inbox=await openMailbox(grant,address,session.signal,!readOnly,email,save?()=>links!('refresh',address):undefined);
+      if(!upgrade&&!retry&&!save&&accounts.some(a=>a.email===inbox.email))throw new MailboxError(inbox.email+' is already connected. Choose a different account.');
+      return inbox;
+    },inbox=>{
+      controller.current=null;
+      sessions.current.get(inbox.email)?.abort();
+      sessions.current.set(inbox.email,session);
+      setMissing(prev=>prev.filter(a=>a!==inbox.email));
+      if(upgrade){
+        setAccounts(prev=>prev.map(a=>a.email===inbox.email?inbox:a));
+        return;
+      }
+      switchTo([...accounts.filter(a=>a.email!==inbox.email),inbox],'');
+    });
   }
   function load(cursor='',choice:Filter=filter,term=query) {
     if(!mail||busy||draft) return;
     const search=cursor?applied:term;
     const expression=[filters[choice],search.trim()].filter(Boolean).join(' ');
-    void run(()=>mail.list(cursor,expression,folder,Object.keys(snoozes)),next=>{
+    void run(()=>combinedPage(visible,cursor,expression,folder,Object.keys(snoozes)),next=>{
       if(!cursor){setSelected(undefined);setContent(undefined);}
       setFilter(choice);setApplied(search);
-      setPage(cursor?{...next,rows:[...page.rows,...next.rows]}:next);
+      setPage(cursor?{...next,rows:[...new Map([...page.rows,...next.rows].map(r=>[r.id,r])).values()].sort((a,b)=>b.time.localeCompare(a.time))}:next);
     });
   }
   const sender=(from:string)=>from.replace(/\s*<[^>]+>\s*$/, '').replace(/^"|"$/g,'').trim() || from;
@@ -211,12 +303,21 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
     {activeTab && wide && searchHost && mail && createPortal(search,searchHost)}
     {notice&&<p className="bg-panel px-4 py-2 text-sm" role="status">{notice}</p>}
     {error && <p role="alert" className="border-b border-line bg-panel p-3 text-sm">{error}</p>}
-    {!mail ? <div className="flex min-h-0 flex-1 overflow-auto p-4"><div className="m-auto w-full max-w-md space-y-4 rounded-2xl border border-line bg-panel p-5">
-        <Mail size={30}/><h2 className="text-xl font-bold">Read your Gmail inbox</h2>
+    {page.warnings?.map(w=><div role="alert" className="break-words p-2 text-sm" key={w}>{w}</div>)}
+    {missing.map(address=><div className="flex flex-wrap items-center gap-2 p-2 text-sm" key={address}>
+      <span className="break-all">{address}</span>
+      <button disabled={busy} className="btn-secondary" onClick={()=>connect(false,false,false,address)}>Reconnect</button>
+      <button disabled={busy} className="btn-secondary" onClick={()=>{if(confirm('Forget '+address+'?'))disconnect(address);}}>Forget</button>
+    </div>)}
+    {checking?<p role="status" className="m-auto text-muted">Opening your mailboxes…</p>:!mail ? <div className="flex min-h-0 flex-1 overflow-auto p-4"><div className="m-auto w-full max-w-md space-y-4 rounded-2xl border border-line bg-panel p-5">
+        <Mail size={30}/><h2 className="text-xl font-bold">Connect your Gmail</h2>
         <p className="break-all font-medium">{email}</p>
-        <p className="text-sm leading-6 text-muted">Allow read-only access for this tab. MailPulse won’t send, mark as read or change messages. Reloading or signing out clears the connection.</p>
+        <p className="text-sm leading-6 text-muted">Connect up to six Gmail accounts. Allow reading, sending and organizing together. MailPulse only sends when you confirm.</p>
+        {persistent?<label className="flex gap-2 text-sm"><input type="checkbox" checked={!temporary} onChange={e=>setTemporary(!e.target.checked)}/>Remember connected accounts with encrypted access until disconnected</label>:<p className="text-sm text-muted">Temporary access only. Saved connections are unavailable.</p>}
+        <p className="sr-only">Google authorization required.</p>
         <button onClick={()=>connect()} disabled={busy||!ready} className="btn-primary w-full disabled:opacity-50">{busy?'Connecting…':'Connect Gmail'}</button>
-        {busy && <button className="btn-secondary w-full" onClick={()=>clear()}>Cancel</button>}
+        <button className="btn-secondary w-full" disabled={busy||!ready} onClick={()=>connect(false,false,true)}>Read only for this tab</button>
+        {busy && <button className="btn-secondary w-full"  onClick={()=>clear()}>Cancel</button>}
       </div></div> :
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className={(reading?'hidden lg:flex':'flex')+' min-w-0 w-full shrink-0 flex-col gap-3 overflow-y-auto border-line bg-canvas lg:w-[370px] lg:border-r xl:w-[440px]'}>
@@ -225,18 +326,28 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
             <h1 className="text-[32px] font-extrabold leading-tight tracking-tight">{view}</h1>
             {(!wide||!composeHost) && compose}
           </div>
-          <details className="group">
+          <details ref={picker} className="group">
             <summary className="mailbox-banner flex cursor-pointer list-none items-center gap-3 p-3">
               <Layers size={23} className="shrink-0"/>
-              <span className="min-w-0 flex-1"><strong className="block truncate" title={email}>{email}</strong>
-                <span className="text-xs">{mail.edit?'Connected':'Read only'} · Manage account</span></span>
+              <span className="min-w-0 flex-1"><strong className="block truncate" title={scope||mail.email}>{!scope&&accounts.length>1?'All accounts · '+accounts.length:mail.email}</strong>
+                <span className="text-xs">{accounts.length} of {accountLimit} · Switch or add account</span></span>
               <ChevronDown size={18} className="shrink-0 group-open:rotate-180"/>
             </summary>
             <div className="mt-2 space-y-2 rounded-xl border border-line bg-panel p-3">
-              <p className="break-all text-sm font-semibold">{email}</p>
-              <button disabled={busy} className="btn-secondary w-full" onClick={()=>{if(!draft||confirm("Discard this draft and disconnect?"))clear();}}>Disconnect</button>
+              {accounts.length>1&&<button disabled={busy||!!draft} className="nav-item min-h-11 w-full rounded-xl px-3 text-left font-semibold" aria-pressed={!scope} onClick={()=>switchTo(accounts,'')}>All accounts · {accounts.length}</button>}
+              {accounts.map(a=><div key={a.email} className="flex items-center gap-1">
+                <button disabled={busy||!!draft} className="nav-item min-w-0 flex-1 rounded-xl p-2 text-left" aria-pressed={scope===a.email} onClick={()=>switchTo(accounts,a.email)}>
+                  <span className="block break-all text-sm font-semibold">{a.email}</span>
+                  <span className="text-xs text-muted">{a.remembered?'Connected · Remembered':a.edit?'Connected · Temporary':'Read only'}</span>
+                </button>
+                <button disabled={busy||!!draft} className="icon-button h-11 w-11 shrink-0" aria-label={'Disconnect '+a.email} title="Disconnect" onClick={()=>{if(confirm('Disconnect '+a.email+' from MailPulse? This removes saved access.'))disconnect(a.email);}}><X size={17}/></button>
+              </div>)}
+              <p className="text-xs text-muted">{persistent&&!temporary?'New accounts will be remembered. Disconnect to remove saved access.':'Temporary connections expire when this tab closes or Google access expires.'}</p>
             </div>
           </details>
+          <button className="btn-secondary min-h-11 w-full" disabled={!ready||busy||!!draft||accounts.length+missing.length>=accountLimit} onClick={()=>connect(false,true)}>{accounts.length+missing.length>=accountLimit?'6 accounts linked':'+ Add account'}</button>
+          {accounts.length>1&&<p className="break-all text-xs text-muted">Sending account · {mail.email}</p>}
+          {persistent&&!mail.remembered&&mail.edit&&<button className="btn-secondary" disabled={busy||!!draft} onClick={()=>connect(false,false,false,mail.email)}>Remember {mail.email}</button>}
           {!mail.edit && <button disabled={busy} className="btn-secondary w-full" onClick={()=>connect(true)}>Enable sending and organizing</button>}
           {(!wide||!searchHost) && search}
         </div>
@@ -249,7 +360,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
         {busy && <p role="status">Loading mail…</p>}
         {!busy && !error && !rows.length && <p className="p-6 text-center text-muted">{page.next?'No matches yet. Load older mail to check more.':view!=='Inbox'||applied||filter!=='All'?'No matching messages.':'Your inbox is empty.'}</p>}
         {rows.map(row=><button key={row.id} aria-pressed={selected?.id===row.id} disabled={busy||!!draft} className="mail-card block w-full rounded-2xl border border-line bg-panel p-3.5 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
-          onClick={()=>void run(()=>mail.message(row.id),value=>{setContent(value);setSelected(row);})}>
+          onClick={()=>void run(()=>accounts.find(a=>a.email===row.account)!.message(row.gmailId),value=>{setContent(value);setSelected(row);})}>
           <div className="flex items-center gap-2.5">
             <span aria-hidden className="relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full bg-elevated font-bold">
               {sender(row.from).slice(0,1).toUpperCase()}
@@ -262,7 +373,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
                 {row.starred&&<span aria-label="Starred">★</span>}
                 <time className="text-xs text-muted">{formatRelativeTime(row.time).split(',')[0]}</time>
               </div>
-              <p className="truncate text-[13px] font-medium text-muted">{email}</p>
+              <p className="truncate text-[13px] font-medium text-muted">{row.account}</p>
             </div>
           </div>
           <p className={'mt-2 line-clamp-2 break-words '+(row.unread?'font-bold':'font-medium')}>{row.subject}</p>
@@ -280,11 +391,12 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
         {!wide && reading && !mail.edit && <button disabled={busy} className="btn-secondary" onClick={()=>connect(true)}>Enable sending and organizing</button>}
         {draft ? <form className="space-y-3 rounded-xl border border-line bg-panel p-4" onSubmit={event=>{
         event.preventDefault();
-        if(!busy && confirm('Send from '+email+' to '+draft.to+'?')){
+        if(!busy && confirm('Send from '+mail.email+' to '+draft.to+'?')){
           void run(()=>mail.send(draft),()=>{setDraft(undefined);setNotice('Sent via Gmail.');});
         }
       }}>
         <h2 className="text-xl font-bold">{draft.reply?'Reply':'New message'}</h2>
+        <p className="break-all text-sm">From · {mail.email}</p>
         <input required type="email" aria-label="To" placeholder="To" maxLength={254} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}/>
         <input required aria-label="Subject" placeholder="Subject" maxLength={250} readOnly={!!draft.reply} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.subject} onChange={e=>setDraft({...draft,subject:e.target.value})}/>
         <textarea required aria-label="Message" placeholder="Write your message" rows={8} maxLength={100000} className="w-full rounded-xl border border-line bg-transparent p-3" disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/>
@@ -296,6 +408,7 @@ export function MemberInbox({email,activeTab,composeHost,searchHost,view="Inbox"
           <button className="btn-secondary" disabled={busy} onClick={()=>{setError('');setSelected(undefined);setContent(undefined);}}>‹ Back</button>
           {!wide && compose}
         </div>
+        <p className="break-all text-sm font-semibold">Mailbox · {selected.account}</p>
         <h2 className="break-words text-2xl font-bold">{selected.subject}</h2>
         {currentPriority&&<p className="break-words text-sm text-muted">
           <strong className="text-ink">{currentPriority.tier==='NORMAL'?'Regular':currentPriority.tier+' · Important'}</strong> · {currentPriority.score}/100 · {currentPriority.reasons.join(' · ')}
