@@ -12,6 +12,8 @@ with sync_playwright() as pw:
    p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile'})")
   bad=[]
   saved={}
+  linked={}
+  exchanges=[]
   reads=[]
   writes=[]
   base='http://127.0.0.1:3491/beta'
@@ -19,7 +21,7 @@ with sync_playwright() as pw:
    url=r.request.url
    if url.startswith('https://accounts.google.com/gsi/client'):
     r.fulfill(content_type='application/javascript',body="""
-      window.google={accounts:{oauth2:{initTokenClient:opts=>({requestAccessToken:()=>{
+      window.google={accounts:{oauth2:{initCodeClient:opts=>({requestCode:()=>opts.callback({code:'sample'})}),initTokenClient:opts=>({requestAccessToken:()=>{
         if(!['https://www.googleapis.com/auth/gmail.readonly','https://www.googleapis.com/auth/gmail.modify'].includes(opts.scope)||opts.include_granted_scopes!==false)
           throw Error('Incorrect permission');
         if(!window.editAllowed && opts.scope.endsWith('.modify'))
@@ -27,14 +29,31 @@ with sync_playwright() as pw:
         opts.callback({access_token:'fixture-gmail',scope:opts.scope,expires_in:3600});
       }})}}};
     """);return
+   if '/functions/v1/mailpulse-gmail' in url:
+    data=r.request.post_data_json
+    links=linked.setdefault(user['id'],[])
+    op=data['op']
+    if op=='list':r.fulfill(json=dict(accounts=links,enabled=True));return
+    if op=='remove':
+     links.remove(data['address']);r.fulfill(json=dict(removed=True));return
+    who=address.lower() if op=='link' else data['address']
+    if op=='link':
+     exchanges.append(who)
+     if who not in links:links.append(who)
+    assert who in links
+    r.fulfill(json=dict(email=who,access_token='fixture-gmail-'+who,expires_in=3600,scope='https://www.googleapis.com/auth/gmail.modify'));return
    if url.startswith('https://gmail.googleapis.com/gmail/v1/users/me/'):
-    if r.request.method=='POST' and r.request.headers.get('authorization')=='Bearer fixture-gmail':
+    auth=r.request.headers.get('authorization','')
+    who=auth.removeprefix('Bearer fixture-gmail-') if auth.startswith('Bearer fixture-gmail-') else address
+    if auth.startswith('Bearer fixture-gmail-'):assert who in linked[user['id']]
+    if r.request.method=='POST' and auth.startswith('Bearer fixture-gmail'):
+     if '/send' in url:assert who==address.lower()
      writes.append((url.split('/users/me/')[-1],r.request.post_data_json))
      r.fulfill(json={'id':'m1'});return
-    if r.request.method!='GET' or r.request.headers.get('authorization')!='Bearer fixture-gmail':
+    if r.request.method!='GET' or not auth.startswith('Bearer fixture-gmail'):
      bad.append(url);r.abort();return
     reads.append(url)
-    if url.endswith('/profile'): r.fulfill(json={'emailAddress':address})
+    if url.endswith('/profile'): r.fulfill(json={'emailAddress':who})
     elif '/messages?' in url: r.fulfill(json=dict(messages=[dict(id='m1')]))
     elif 'format=full&fields=' in url:
      r.fulfill(json=dict(id='m1',internalDate='1798588800000',labelIds=['UNREAD'],snippet='Interview shortlist',
@@ -122,7 +141,7 @@ with sync_playwright() as pw:
     p.get_by_role('button',name='Reminders',exact=True).click()
    expect(p.get_by_text('Call '+name,exact=True)).to_be_visible()
    p.get_by_role('button',name='Inbox',exact=True).click()
-   connect=p.get_by_role('button',name='Connect Gmail')
+   connect=p.get_by_role('button',name='Read only for this tab')
    expect(connect).to_be_enabled()
    address='wrong@example.org'
    reads.clear();writes.clear()
@@ -200,7 +219,7 @@ with sync_playwright() as pw:
    path,data=writes[-1]
    assert path=='messages/send' and data['threadId']=='t1'
    msg=mime.message_from_bytes(base64.urlsafe_b64decode(data['raw']+'==='),policy=policy.default)
-   assert msg['From']==address and msg['To']=='example@example.org' and msg['In-Reply-To']=='<ref@example.org>'
+   assert msg['From']==address.lower() and msg['To']=='example@example.org' and msg['In-Reply-To']=='<ref@example.org>'
    assert msg.get_content()=='Hello ✓'
    button('Forward text').click()
    assert 'Hello from the test inbox' in p.get_by_label('Message',exact=True).input_value()
@@ -217,6 +236,30 @@ with sync_playwright() as pw:
    expect(p.get_by_text('Archived in Gmail.')).to_be_visible()
    assert writes[-1]==('messages/m1/modify',{'removeLabelIds':['INBOX']})
    assert not p.evaluate("JSON.stringify([localStorage, sessionStorage]).includes('fixture-gmail')")
+   for number in range(2,7):
+    address=f'mail{number}@example.org'
+    button('+ Add account').click()
+    expect(p.locator('.mail-card')).to_have_count(number)
+   expect(button('6 accounts linked')).to_be_disabled()
+   assert len(linked[user['id']])==6
+   before=len(exchanges)
+   p.reload()
+   button('Inbox').click()
+   expect(p.locator('.mail-card')).to_have_count(6)
+   assert len(exchanges)==before
+   p.locator('summary.mailbox-banner').click()
+   p.get_by_role('button',name='mail3@example.org Connected',exact=False).click()
+   expect(p.locator('.mail-card')).to_have_count(1)
+   expect(p.locator('.mail-card')).to_contain_text('mail3@example.org')
+   button('Compose').click()
+   expect(p.get_by_text('From · mail3@example.org',exact=True)).to_be_visible()
+   p.once('dialog',lambda d:d.accept())
+   button('Discard').click()
+   p.locator('summary.mailbox-banner').click()
+   p.once('dialog',lambda d:d.accept())
+   button('Disconnect mail3@example.org').click()
+   expect(p.locator('.mail-card')).to_have_count(5)
+   assert len(linked[user['id']])==5
    if width==360:menu.click()
    p.get_by_role('button',name='Sign out').click()
    expect(p.get_by_role('button',name='Continue with Google')).to_be_enabled()
