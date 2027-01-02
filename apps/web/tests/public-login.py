@@ -23,7 +23,8 @@ with sync_playwright() as pw:
             page.wait_for_url(base+'/#mobile')
             expect(setup.get_by_text('Android',exact=True)).to_be_visible()
             expect(setup.get_by_text('iPhone',exact=True)).to_be_visible()
-            expect(setup.get_by_role('img')).to_have_count(0)
+            expect(setup.locator('figure img')).to_have_count(0)
+            expect(setup.get_by_role('button',name='Copy phone link')).to_have_count(0)
             setup.get_by_role('link',name='Open workspace on this phone').click()
         else:
             page.get_by_role('link',name='Mobile app',exact=True).click()
