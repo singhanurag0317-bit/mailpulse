@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { Calendar, Lock, Mail, SquareCheck, Menu, X, LogOut } from 'lucide-react';
-import { Bookmark, Briefcase, Users, Star, Archive, SlidersHorizontal } from 'lucide-react';
+import { Clock, Bookmark, Briefcase, Users, Star, Archive, SlidersHorizontal } from 'lucide-react';
 import { RulesDrawer } from '@/components/RulesDrawer';
 import { DEFAULT_PRIORITY_RULES, type ApplicationCandidate, type PriorityRule, type ReminderItem } from '@mailpulse/shared';
 import { WorkspaceHeader } from '@/components/WorkspaceHeader';
@@ -147,6 +147,7 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
   const [candidates,setCandidates]=useState<ApplicationCandidate[]>([]);
   const [counts,setCounts]=useState<Record<string,number>>({});
   const [rules,setRules]=useState<PriorityRule[]>(DEFAULT_PRIORITY_RULES);
+  const [snoozes,setSnoozes]=useState<Record<string,string>>({});
   const [drawer,setDrawer]=useState(false);
   const [ruleState,setRuleState]=useState('loading');
   useEffect(()=>{
@@ -173,7 +174,35 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
     setRuleState('ready');
     if(error)window.alert('Your rules could not be saved. Please try again.');
   }
-  const icons:Record<string,typeof Mail>={Important:Bookmark,Inbox:Mail,'Jobs & Interviews':Briefcase,'Work & Clients':Users,Starred:Star,Archived:Archive,Tracker:SquareCheck,Reminders:Calendar,'Priority Rules':SlidersHorizontal};
+  useEffect(()=>{
+    if(!gmail)return;
+    let live=true;
+    async function readSnoozes(){
+      const {data,error}=await client.from('member_snoozes').select('message_id,until_at').eq('owner_id',user.id)
+        .gt('until_at',new Date().toISOString()).order('until_at');
+      if(!live)return;
+      if(error){setFailure('Could not load snoozed messages.');return;}
+      setSnoozes(Object.fromEntries(data.map(row=>[row.message_id,row.until_at])));
+    }
+    void readSnoozes();
+    const timer=setInterval(()=>setSnoozes(previous=>Object.values(previous).some(t=>Date.parse(t)<=Date.now())?
+      Object.fromEntries(Object.entries(previous).filter(([,t])=>Date.parse(t)>Date.now())):previous),15000);
+    return ()=>{live=false;clearInterval(timer);};
+  },[client,user.id,gmail]);
+  async function snooze(id:string,hours:number){
+    const until=new Date(Date.now()+hours*3600000).toISOString();
+    const table=client.from('member_snoozes');
+    const {error}=await (hours?table.upsert({owner_id:user.id,message_id:id,until_at:until}):
+      table.delete().eq('owner_id',user.id).eq('message_id',id));
+    if(error)return false;
+    setSnoozes(previous=>{
+      const next={...previous};
+      if(hours)next[id]=until;else delete next[id];
+      return next;
+    });
+    return true;
+  }
+  const icons:Record<string,typeof Mail>={Important:Bookmark,Inbox:Mail,'Jobs & Interviews':Briefcase,'Work & Clients':Users,Starred:Star,Snoozed:Clock,Archived:Archive,Tracker:SquareCheck,Reminders:Calendar,'Priority Rules':SlidersHorizontal};
   const tabs=gmail?Object.keys(icons):['Tracker','Reminders'];
   const isMail=(label:string)=>label!=='Tracker'&&label!=='Reminders';
   const [view,setView]=useState('Inbox');
@@ -244,7 +273,7 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     {visited && user.email && <div className={isMail(tab)?'flex min-h-0 flex-1 flex-col':'hidden'}>
-      <MemberInbox searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={isMail(tab)} view={view} rules={rules} onCounts={setCounts} onCandidates={setCandidates}/>
+      <MemberInbox searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={isMail(tab)} view={view} rules={rules} onCounts={setCounts} onCandidates={setCandidates} snoozes={snoozes} onSnooze={snooze} onReminder={add}/>
     </div>}
     {isMail(tab) ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={candidates} onCreateFollowUp={add}/> :
       <RemindersPanel member isConnected reminders={items} onCreate={add}
