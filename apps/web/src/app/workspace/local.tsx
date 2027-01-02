@@ -39,7 +39,7 @@ export function Local(){
   useEffect(()=>{void save();},[tab]);
   const add=(item:{title:string;dueAt:string})=>save(store.add(item));
   return <div className="mail-workspace flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-    <WorkspaceHeader actions={<a className="btn-secondary" href="/">Home</a>}/>
+    <WorkspaceHeader actions={<a className="btn-secondary hidden lg:inline-flex" href="/">Home</a>}/>
     <Install signedIn={false}/>
     <details className="border-b border-line bg-panel px-4 py-2 text-sm">
       <summary className="cursor-pointer font-semibold">Saved on this browser only</summary>
