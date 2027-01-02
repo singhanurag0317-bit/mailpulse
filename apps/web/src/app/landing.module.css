@@ -121,3 +121,28 @@
   .landing footer {gap:16px;flex-wrap:wrap;padding:24px 0}
   .landing footer a:first-child {width:100%}
 }
+
+/* Keep the existing monochrome surfaces and hierarchy. */
+.landing {font-kerning:normal;-webkit-font-smoothing:antialiased}
+.landing :is(h2,h3) {line-height:1.15;text-wrap:balance}
+.copy p,.info p,.features p {text-wrap:pretty}
+.landing :is(.signin,.primary,.secondary,.info button) {letter-spacing:-.012em;touch-action:manipulation}
+.primary {box-shadow:inset 0 1px 0 #fff,0 2px 3px #0002,0 6px 18px #0002}
+.secondary,.signin,.info button,.account,.message {box-shadow:inset 0 1px 0 #ffffff0f}
+.landing .info figure {box-shadow:inset 0 1px 0 #ffffff12,0 12px 32px #0003}
+.landing .info figure img {background:white}
+.message>small {font-variant-numeric:tabular-nums}
+.menu summary::-webkit-details-marker {display:none}
+.menu a {border-radius:10px}
+.menu a:is(:hover,:focus-visible) {background:#ffffff0c}
+.landing :is(a,button,summary):focus-visible {outline:2px solid white;outline-offset:4px}
+@media(prefers-reduced-motion:no-preference){
+  .landing :is(.primary,.secondary,.signin,.info button,.menu a) {
+    transition:box-shadow 160ms ease,background-color 160ms ease,transform 120ms ease;
+  }
+  .landing :is(.primary,.secondary,.signin,.info button):active {transform:scale(.98)}
+  .landing a svg {transition:transform 160ms ease}
+  @media(hover:hover){
+    .landing :is(.primary,.signin,.info a):hover svg:last-child {transform:translateX(2px)}
+  }
+}
