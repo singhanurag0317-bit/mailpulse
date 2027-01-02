@@ -43,7 +43,12 @@ with sync_playwright() as pw:
             page.set_viewport_size({'width':w,'height':h})
             assert page.locator('main').evaluate('(e)=>e.scrollHeight<=e.clientHeight && e.scrollWidth<=e.clientWidth'),(w,h)
             expect(page.get_by_role('link',name='Terms of service')).to_be_in_viewport()
-        expect(page.get_by_role('link',name='Home')).to_have_attribute('href','/')
+            home=page.get_by_role('link',name='Home',exact=True)
+            if w<1024:
+                expect(home).to_have_count(0)
+            else:
+                expect(home).to_be_visible()
+                expect(home).to_have_attribute('href','/')
         expect(page.get_by_role('link',name='Continue as guest')).to_have_attribute('href','/device/')
         page.get_by_role('button',name='Continue with Google').click(timeout=7000)
         page.wait_for_url('**/auth/v1/authorize**',timeout=7000)
