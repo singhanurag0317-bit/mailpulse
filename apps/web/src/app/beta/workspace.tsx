@@ -23,7 +23,9 @@ export function MemberWorkspace({url,publishableKey,background,publicSite=false,
   useEffect(() => {
     const entry = new URL(location.href);
     // Only redirect a bare, signed-out visit. OAuth and inbox deep links keep their destination.
-    const welcome = publicSite && !entry.search && !entry.hash;
+    const standalone = matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & {standalone?:boolean}).standalone;
+    const welcome = publicSite && !standalone && !entry.search && !entry.hash;
     const client = ref.current ??= createClient(url,publishableKey,{
       auth:{flowType:'pkce',storageKey:'mailpulse-member-'+new URL(url).hostname,detectSessionInUrl:true},
     });
