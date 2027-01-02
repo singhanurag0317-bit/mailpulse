@@ -11,6 +11,7 @@ with sync_playwright() as pw:
   if width==360:
    p.add_init_script("Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile'})")
   bad=[]
+  saved={}
   reads=[]
   writes=[]
   base='http://127.0.0.1:3491/beta'
@@ -35,9 +36,9 @@ with sync_playwright() as pw:
     reads.append(url)
     if url.endswith('/profile'): r.fulfill(json={'emailAddress':address})
     elif '/messages?' in url: r.fulfill(json=dict(messages=[dict(id='m1')]))
-    elif 'format=metadata' in url:
-     r.fulfill(json=dict(id='m1',internalDate='1798588800000',labelIds=['UNREAD'],snippet='Hello &amp; welcome',
-      payload=dict(headers=[dict(name='Subject',value='Mail for '+name),dict(name='From',value='Fictional sender')])))
+    elif 'format=full&fields=' in url:
+     r.fulfill(json=dict(id='m1',internalDate='1798588800000',labelIds=['UNREAD'],snippet='Interview shortlist',
+      payload=dict(headers=[dict(name='Subject',value='Mail for '+name),dict(name='From',value='Fictional sender <sender@example.org>')])))
     elif 'format=full' in url:
      html=b'<p>Hello from the test inbox</p><script>window.alert(1)</script><a href="https://example.org/">Details</a>'
      r.fulfill(json=dict(threadId='t1',payload=dict(headers=[dict(name='From',value='Example <example@example.org>'),dict(name='Message-ID',value='<ref@example.org>')],parts=[
@@ -54,6 +55,14 @@ with sync_playwright() as pw:
    if '/user' in url:r.fulfill(json=user);return
    if '/logout' in url:r.fulfill(status=204);return
    if '/rest/v1/' in url:
+    if 'member_priority_rules' in url:
+     if r.request.method=='POST':
+      body=r.request.post_data_json
+      assert body['owner_id']==user['id']
+      saved[user['id']]=body['rules']
+      r.fulfill(status=201);return
+     assert 'owner_id=eq.'+user['id'] in url
+     r.fulfill(json=[dict(rules=saved[user['id']])] if user['id'] in saved else []);return
     if 'owner_id=eq.'+user['id'] not in url:bad.append(url)
     if 'member_applications' in url:
      r.fulfill(json=[dict(id='7',company='Company '+name,role='Developer',status='Interview',notes='',history=[],updated_at='2026-12-30T10:00:00Z')])
@@ -117,6 +126,23 @@ with sync_playwright() as pw:
    address=user['email']
    connect.click()
    expect(p.get_by_text('Mail for '+name,exact=True)).to_be_visible()
+   def navigate(label):
+    if width==360:menu.click()
+    (drawer if width==360 else p).get_by_role('button',name=label,exact=True).click()
+   expect(p.get_by_text('Important · P2',exact=True)).to_be_visible()
+   p.get_by_role('button',name='Important',exact=True).click()
+   expect(p.get_by_role('heading',name='Important',exact=True)).to_be_visible()
+   navigate('Jobs & Interviews')
+   expect(p.get_by_text('Mail for '+name,exact=True)).to_be_visible()
+   navigate('Priority Rules')
+   rules=p.get_by_role('dialog',name='Priority Rules')
+   rules.get_by_placeholder('Rule name',exact=False).fill('VIP '+name)
+   rules.get_by_placeholder('name@company.com').fill('sender@example.org')
+   rules.get_by_role('button',name='Save rule').click()
+   expect(rules.get_by_text('VIP '+name,exact=True)).to_be_visible()
+   rules.get_by_role('button',name='Close priority rules').click()
+   expect(p.get_by_text('Important · P1',exact=True)).to_be_visible()
+   navigate('Inbox')
    for label,term in [('Unread','is:unread'),('Starred','is:starred'),('Files','has:attachment'),('All','')]:
     control=p.get_by_role('button',name=label,exact=True)
     control.click()
