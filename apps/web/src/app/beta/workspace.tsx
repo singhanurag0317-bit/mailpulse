@@ -11,6 +11,7 @@ import { ApplicationTracker } from '@/components/ApplicationTracker';
 import { RemindersPanel } from '@/components/RemindersPanel';
 import {Background,unsubscribeDevice} from './background';
 import { Install } from './install';
+import { MailboxError, type LinkService } from '@/lib/member-gmail';
 import { MemberInbox } from './inbox';
 import { memberStore } from '@/lib/member-store';
 
@@ -141,6 +142,20 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
   menu:React.RefObject<HTMLDialogElement|null>;signOut:()=>Promise<void>;
   publicSite:boolean;searchHost:HTMLDivElement|null;gmail:boolean;background:boolean;client:SupabaseClient;user:User}) {
   const store = useMemo(()=>memberStore(client,user.id),[client,user.id]);
+  const links=useMemo<LinkService>(()=>async(op,address='',code='')=>{
+    const {data,error}=await client.functions.invoke('mailpulse-gmail',{body:{op,address,code}});
+    const errors:Record<string,string>={
+      permission:'Allow Gmail read, send and organize access to remember this account.',
+      mismatch:'Choose the requested Gmail address.',
+      offline:'Google did not grant offline access. Check the connection in your Google account.',
+      setup:'Saved connections are unavailable. Try a temporary connection.',
+      reconnect:'Google access expired or was revoked. Reconnect this account.',
+      profile:'Gmail could not confirm the address. Please retry later.',
+      limit:'Six Gmail accounts are already linked. Disconnect one first.'
+    };
+    if(error||!data||data.error)throw new MailboxError(errors[data?.error]||'Unable to reach saved Gmail connections. Please retry.');
+    return data;
+  },[client]);
   const [tab,setTab] = useState(gmail && (publicSite || new URL(location.href).searchParams.get('view')==='inbox')?'Inbox':'Tracker');
   const [composeHost,setComposeHost] = useState<HTMLDivElement|null>(null);
   const [visited,setVisited] = useState(tab==='Inbox');
@@ -273,7 +288,7 @@ function Tools({client,user,background,gmail,publicSite,searchHost,menu,signOut}
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     {visited && user.email && <div className={isMail(tab)?'flex min-h-0 flex-1 flex-col':'hidden'}>
-      <MemberInbox searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={isMail(tab)} view={view} rules={rules} onCounts={setCounts} onCandidates={setCandidates} snoozes={snoozes} onSnooze={snooze} onReminder={add}/>
+      <MemberInbox links={links} searchHost={searchHost} composeHost={composeHost} email={user.email} activeTab={isMail(tab)} view={view} rules={rules} onCounts={setCounts} onCandidates={setCandidates} snoozes={snoozes} onSnooze={snooze} onReminder={add}/>
     </div>}
     {isMail(tab) ? null : tab==='Tracker' ? <ApplicationTracker member={store} candidates={candidates} onCreateFollowUp={add}/> :
       <RemindersPanel member isConnected reminders={items} onCreate={add}
