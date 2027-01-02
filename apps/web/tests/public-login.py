@@ -36,7 +36,7 @@ with sync_playwright() as pw:
             page.context.grant_permissions(['clipboard-read','clipboard-write'])
             setup.get_by_role('button',name='Copy phone link').click()
             expect(setup.get_by_text('Link copied')).to_be_visible()
-            assert page.evaluate('navigator.clipboard.readText()')=='https://mailpulse-preview.onrender.com/#mobile'
+            assert page.evaluate('navigator.clipboard.readText()')=='https://mailpulse-e3qx.onrender.com/#mobile'
             page.get_by_role('link',name='Get started').first.click()
         expect(page.get_by_role('heading',name='Welcome to MailPulse')).to_be_visible()
         for w,h in ([(320,568),(360,640),(390,844),(568,320),(844,390)] if width==360 else [(1024,600),(1280,720),(1366,768),(1440,900)]):
